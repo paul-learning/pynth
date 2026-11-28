@@ -4,9 +4,9 @@
 async function init() {
   const st = await (await fetch('/api/state')).json();
   values = st.values; if (st.midi) midi = st.midi; ctrl = st.controller; window.groupLabels = st.groups;
-  if (st.looper) setLooper(st.looper);
   if (!ctrl) $('#livemsg').hidden = false;
   build(st); setPresets(st.presets, st.preset); setStatus(st.status); refreshMidi(); showRange();
+  if (st.looper) setLooper(st.looper);   // nach build: braucht das Schema (max. Takte)
   const es = new EventSource('/api/events');
   es.addEventListener('param', e => { const d = JSON.parse(e.data);
     if (d.source === 'web' && timers[d.id]) return; values[d.id] = d.value; refresh(d.id); });

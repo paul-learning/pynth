@@ -5,11 +5,13 @@ const $ = s => document.querySelector(s);
 let schema = {}, values = {}, midi = {map:{}, learn:null, ports:[]}, ctrl = null;
 const ui = {};   // id -> {slider, val, seg, learn}
 
-// --- Umrechnung (identisch zu params.py) ---
+// --- Umrechnung (identisch zu params.py, Test: tests/test_web_js.py) ---
+// Wie Pythons round(): bei genau ,5 zur geraden Zahl (sonst zeigt die UI 17, der Pi speichert 16)
+function roundEven(q) { const r = Math.round(q); return Math.abs(q % 1) === 0.5 && r % 2 ? r - 1 : r; }
 function fromNorm(p, x) {
   if (p.choices.length) return p.choices[Math.min(Math.floor(x * p.choices.length), p.choices.length - 1)];
   let v = p.curve === 'exp' ? p.min * Math.pow(p.max / p.min, x) : p.min + x * (p.max - p.min);
-  if (p.step) v = Math.round(v / p.step) * p.step;
+  if (p.step) v = roundEven(v / p.step) * p.step;
   return v;
 }
 function toNorm(p, v) {

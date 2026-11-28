@@ -4,27 +4,21 @@
 // --- Looper ---
 // Position in Schlägen. Der Browser rechnet sie aus Anker + BPM weiter (kein Netzverkehr),
 // der Pi schickt bei jedem Zustandswechsel und Schleifenanfang einen neuen Anker.
+// Zustaende, Texte, Schlaege pro Takt und max. Takte kommen vom Pi (looper.info, Schema).
 let loop = null, loopA = {t: 0, pos: 0, bpm: 120};
-const BEATS = 4;
+const loopBeats = () => loop.beats;
 const loopBpm = () => +(values['looper.bpm'] || 120);
 const loopBars = () => Math.max(1, Math.round(+(values['looper.bars'] || 4)));
-const loopRunning = () => loop && ['countin', 'recording', 'playing', 'overdub'].includes(loop.state);
+const loopRunning = () => !!(loop && loop.running);
+const maxBars = () => schema['looper.bars'].max;
 function loopPos() {
   const now = performance.now() / 1000, b = loopBpm();
   if (b !== loopA.bpm) loopA = {t: now, pos: loopA.pos + (now - loopA.t) * loopA.bpm / 60, bpm: b};
   if (!loopRunning()) return loop.pos;
   const p = loopA.pos + (now - loopA.t) * loopA.bpm / 60;
   if (loop.state === 'countin') return Math.min(p, -1e-6);
-  return p % (loopBars() * BEATS);
+  return p % (loopBars() * loopBeats());
 }
-const LOOP_TXT = {empty: 'Leer. Record: ein Takt Vorzähler, dann Aufnahme über alle Takte. Play: nur Click, Rec = dazuspielen.',
-  countin: 'Vorzähler: die Aufnahme startet auf der Eins ...',
-  recording: 'Aufnahme läuft bis zum Ende der Takte, dann spielt die Schleife. Rec = weiter aufnehmen, Play = fertig, Stop = aus.',
-  stopped: 'Schleife bereit. Play spielt sie ab, Record nimmt neu auf.',
-  playing: 'Schleife läuft. Regler wirken live mit. Rec = dazuspielen (Overdub), Stop = aus.',
-  overdub: 'Overdub: was du spielst, kommt zur Schleife dazu. Rec oder Play = fertig.'};
-const LOOP_SHORT = {empty: 'leer', countin: 'Vorzähler', recording: '● Aufnahme', stopped: 'bereit',
-  playing: '▶ läuft', overdub: '● Overdub'};
 function setLooper(d) {
   loop = d; loopA = {t: performance.now() / 1000, pos: d.pos, bpm: loopBpm()};
   const s = d.state, rec = s === 'recording' || s === 'overdub', run = s === 'playing' || s === 'overdub';
@@ -51,11 +45,11 @@ function drawLoopSettings() {
   $('#llclick').textContent = click ? 'Click an' : 'Click aus'; $('#llclick').classList.toggle('on', click);
   $('#llq').textContent = 'Q ' + q; $('#llq').classList.toggle('on', q !== 'aus');
   $('#lbm').disabled = $('#llbm').disabled = n <= 1;
-  $('#lbp').disabled = $('#llbp').disabled = n >= 32;
+  $('#lbp').disabled = $('#llbp').disabled = n >= maxBars();
 }
 function drawLooper() {
   if (!loop) return;
-  const s = loop.state, p = loopPos(), L = loopBars() * BEATS;
+  const s = loop.state, p = loopPos(), BEATS = loopBeats(), L = loopBars() * BEATS;
   let frac = 0, pos = '', beat = -1, mini = '';
   if (s === 'countin') {
     beat = Math.max(0, Math.floor(p + BEATS)); pos = `– ${BEATS - beat}`; mini = `● Vorzähler ${BEATS - beat}`;
@@ -74,9 +68,9 @@ function drawLooper() {
   setStyle(loopEls.bars[0], 'background', col);
   setText(loopEls.mini, mini);
   setText(loopEls.pos, pos);
-  setText(loopEls.state, LOOP_SHORT[s] + (loop.notes ? ` · ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : ''));
+  setText(loopEls.state, loop.label + (loop.notes ? ` · ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : ''));
   if (beat !== loopEls.beat) { loopEls.beat = beat; loopEls.dots.forEach((d, i) => d.classList.toggle('on', i === beat)); }
-  setText(loopEls.text, LOOP_TXT[s] + (loop.notes ? `  ·  ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : '')
+  setText(loopEls.text, loop.text + (loop.notes ? `  ·  ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : '')
     + (loopRunning() && s !== 'countin' ? `  ·  Takt ${pos.replace('.', ', Schlag ')}` : ''));
 }
 const loopEls = {bars: [$('#lbar div'), $('#lmbar div'), $('#llbar div')], mini: $('#lmtxt'), pos: $('#llpos'),
@@ -96,7 +90,7 @@ for (const [id, cmd] of [['#lrec', 'record'], ['#lstop', 'stop'], ['#lplay', 'pl
                          ['#llrec', 'record'], ['#llstop', 'stop'], ['#llplay', 'play']])
   $(id).onclick = () => post('/api/looper', {cmd});
 function setLoopParam(id, v) { values[id] = v; refresh(id); sendParam(id, v); }
-const addBars = d => setLoopParam('looper.bars', Math.max(1, Math.min(32, loopBars() + d)));
+const addBars = d => setLoopParam('looper.bars', Math.max(1, Math.min(maxBars(), loopBars() + d)));
 $('#lbm').onclick = $('#llbm').onclick = () => addBars(-1);
 $('#lbp').onclick = $('#llbp').onclick = () => addBars(1);
 $('#llclick').onclick = () => setLoopParam('looper.click', values['looper.click'] === 'an' ? 'aus' : 'an');
@@ -110,7 +104,8 @@ function showRange() {
 }
 function sendRange() {
   const lo = parseFloat($('#lsmin').value.replace(',', '.')), hi = parseFloat($('#lsmax').value.replace(',', '.'));
-  const bad = !(lo >= 30 && hi <= 300 && hi > lo * 1.01);
+  const [a, b] = schema['looper.bpm'].limits;   // Grenzen vom Pi
+  const bad = !(lo >= a && hi <= b && hi > lo * 1.01);
   $('#lsmin').classList.toggle('bad', bad); $('#lsmax').classList.toggle('bad', bad);
   if (!bad) post('/api/range', {id: 'looper.bpm', min: lo, max: hi});
 }
@@ -119,7 +114,7 @@ function applySchema(p) { schema[p.id] = p; showRange(); refresh(p.id); }
 function buildTransport() {
   const el = $('#tpslots'); if (!ctrl || !ctrl.transport) return;
   el.innerHTML = '';
-  ['Record', 'Stop', 'Play', 'Takt +', 'Takt −'].forEach((name, i) => {
+  ctrl.transport_labels.forEach((name, i) => {
     const s = ctrl.transport[i], armed = ctrl.learn && ctrl.learn[0] === 'transport' && ctrl.learn[1] === i;
     const b = document.createElement('button');
     b.className = 'slot' + (armed ? ' armed' : '') + (s ? '' : ' unset');
