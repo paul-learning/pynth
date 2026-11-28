@@ -24,7 +24,7 @@ SAME = frozenset({
     "Drive", "Env Amount", "Rate", "Delay", "Analog", "BPM", "Click", "Mix", "LFO", "Filter", "Pitchbend",
     "Record", "● Overdub", "Knob", "Knobs", "Pads", "1/4", "1/8", "1/16", "Looper: Record / Stop / Play",
     "● Rec", "■ Stop", "▶ Play", "EN", "DE", "Hz", "ct", "s",
-    "poly", "mono", "Legato", "Glide",
+    "poly", "mono", "Legato", "Glide", "Arp", "Arpeggiator", "Hold", "1/8 T",
 })
 
 EN = {
@@ -211,6 +211,17 @@ EN = {
     "an": "on",
     "Tonhöhe": "Pitch",
     "Modus": "Mode",
+    "Muster": "Pattern",
+    "Arp an": "Arp on",
+    "Arp aus": "Arp off",
+    "Arpeggiator an/aus (Tempo = BPM, Muster und Teilung in der Detail-Ansicht)":
+        "Arpeggiator on/off (tempo = BPM, pattern and division in the detail view)",
+    "hoch": "up",
+    "runter": "down",
+    "hoch-runter": "up-down",
+    "Zufall": "random",
+    "Teilung": "Division",
+    "Oktaven": "Octaves",
     "Lautstärke": "Volume",
     # Gruppen (params.GROUP_LABELS)
     "Oszillator 1": "Oscillator 1",

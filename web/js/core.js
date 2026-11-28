@@ -147,7 +147,7 @@ function refresh(id) {
   if (e.slider && document.activeElement !== e.slider) e.slider.value = Math.round(toNorm(p, v) * 1000);
   if (e.seg) for (const b of e.seg.children) b.classList.toggle('on', b.dataset.v === v);
   if (ctrl && ctrl.banks[ctrl.bank].params.includes(id)) { refreshKnobVals(); refreshLive(id); }
-  if (id.startsWith('looper.') && loop) { drawLoopSettings(); drawLooper(); }
+  if ((id.startsWith('looper.') || id === 'arp.on') && loop) { drawLoopSettings(); drawLooper(); }
 }
 
 function refreshMidi() {

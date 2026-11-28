@@ -219,17 +219,19 @@ class Looper:
         self._play = play
 
     # ------------------------------ Eingang ------------------------------
-    def capture(self, kind: str, note: int, val):
-        """Live gespieltes Ereignis (Audio-Thread, am Blockanfang)."""
+    def capture(self, kind: str, note: int, val, at: float = 0.0):
+        """Live gespieltes Ereignis (Audio-Thread, vor tick). at: Schlaege nach dem Blockanfang
+        (Arp-Noten liegen mitten im Block)."""
         s = self.state
+        pos = self.pos + at
         if s == "countin":
-            if self.pos < -COUNT_IN_EARLY:
+            if pos < -COUNT_IN_EARLY:
                 return                              # zu frueh: nur live spielen
-            lst, t = self._early, 0.0
-            shift = -self.pos                       # knapp vor der Eins -> auf die Eins
+            lst, t = self._early, max(0.0, pos)     # Arp-Note hinter der Eins: bleibt, wo sie ist
+            shift = max(0.0, -pos)                  # knapp vor der Eins -> auf die Eins
         elif s in ("recording", "overdub"):
             lst = self.events if s == "recording" else self.pending
-            t, shift = self.pos, 0.0
+            t, shift = pos, 0.0
         else:
             return
         L = self.length
@@ -246,12 +248,12 @@ class Looper:
             if self._pedal:
                 self._sustained[note] = (nid, shift)    # Pedal haelt: Note-Off kommt beim Loslassen
             else:
-                self._add(lst, 0.0 if s == "countin" else (self.pos + shift) % L, "off", note, nid=nid)
+                self._add(lst, max(0.0, pos) if s == "countin" else (pos + shift) % L, "off", note, nid=nid)
         elif kind == "pedal":
             self._pedal = bool(val)
             if not val:
                 for n, (nid, d) in sorted(self._sustained.items()):
-                    self._add(lst, 0.0 if s == "countin" else (self.pos + d) % L, "off", n, nid=nid)
+                    self._add(lst, max(0.0, pos) if s == "countin" else (pos + d) % L, "off", n, nid=nid)
                 self._sustained.clear()
 
     # ------------------------------ Abspielen ------------------------------

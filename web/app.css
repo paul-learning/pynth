@@ -218,7 +218,7 @@
   #llbars { padding:0 !important; gap:0 !important; border:1px solid var(--line); }
   #llbars button { border:0; background:transparent; min-width:40px; min-height:40px; font-size:inherit; font-weight:800; padding:0 8px; }
   #llbars span { min-width:4.2em; text-align:center; }
-  #llclick.on, #llq.on { background:var(--acc); border-color:var(--acc); color:#111; }
+  #llclick.on, #llq.on, #llarp.on { background:var(--acc); border-color:var(--acc); color:#111; }
   @media (orientation:portrait) {       /* hochkant: Tasten + Position oben, Einstellungen als Zeile darunter */
     #liveloop { grid-template-columns:auto minmax(0, 1fr); }
     #liveloop .lset { grid-column:1 / -1; grid-template-columns:auto 1fr 1fr 1fr; }
