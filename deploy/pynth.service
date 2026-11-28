@@ -19,7 +19,14 @@ ExecStartPre=+/bin/sh -c 'for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_
 # Status-LED (ACT): schnell blinken, solange pynth startet, und trigger/brightness fuer
 # die Gruppe audio freigeben, damit pynth "spielbereit" anzeigen kann (pynth/leds.py).
 ExecStartPre=+/bin/sh -c 'for d in /sys/class/leds/ACT /sys/class/leds/led0; do [ -w "$$d/trigger" ] || continue; echo timer > "$$d/trigger"; echo 100 > "$$d/delay_on"; echo 100 > "$$d/delay_off"; chgrp audio "$$d/trigger" "$$d/brightness"; chmod g+w "$$d/trigger" "$$d/brightness"; break; done; true'
+# Rueckweg nach einem Update aus der Web-UI (#62): wird der neue Stand nach 2 Starts nicht
+# spielbereit, zurueck auf den alten Commit. Liegt ausserhalb des Repos ("-": Fehler egal).
+ExecStartPre=-/home/pynth/pynth_venv/bin/python -I /usr/local/lib/pynth/update_guard.py /home/pynth/pynth /home/pynth/pynth-data
 ExecStart=/home/pynth/pynth_venv/bin/python -m pynth --blocksize 512
+# "Gestartet" erst, wenn pynth spielbereit meldet (sd_notify). Haengt der Start, beendet systemd
+# ihn nach TimeoutStartSec und startet neu (zaehlt fuer den Rueckweg).
+Type=notify
+TimeoutStartSec=180
 Restart=on-failure
 RestartSec=3
 Nice=-10

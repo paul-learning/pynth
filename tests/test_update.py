@@ -1,0 +1,145 @@
+"""Update mit Rueckweg (#62): Probelauf vor dem Neustart, Waechter nach dem Neustart."""
+import importlib.util
+import json
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from pynth import system
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("update_guard", ROOT / "deploy" / "update_guard.py")
+guard_mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard_mod)
+
+
+def git(repo, *args):
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@t")
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                          text=True, env=env).stdout.strip()
+
+
+def commit(repo, text):
+    (repo / "f.txt").write_text(text)
+    git(repo, "add", "f.txt")
+    git(repo, "commit", "-qm", text)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repos(tmp_path):
+    """origin (bare) und ein Klon auf main wie am Pi."""
+    origin, pi, work = tmp_path / "origin.git", tmp_path / "pi", tmp_path / "work"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(work)], check=True)
+    git(work, "checkout", "-qb", "main")
+    commit(work, "alt")
+    git(work, "push", "-q", "origin", "main")
+    subprocess.run(["git", "clone", "-q", str(origin), str(pi)], check=True)
+    commit(work, "neu")
+    git(work, "push", "-q", "origin", "main")
+    data = tmp_path / "data"
+    data.mkdir()
+    return pi, data
+
+
+def test_guard_rolls_back_after_two_failed_starts(repos):
+    pi, data = repos
+    old = git(pi, "rev-parse", "HEAD")
+    git(pi, "pull", "-q", "--ff-only", "origin", "main")
+    new = git(pi, "rev-parse", "HEAD")
+    assert guard_mod.guard(pi, data) == "none"
+    (data / system.PENDING).write_text(json.dumps({"old": old, "new": new, "tries": 0}))
+    assert guard_mod.guard(pi, data) == "try"            # 1. Start im neuen Stand
+    assert guard_mod.guard(pi, data) == "try"            # 2. Start (z.B. nach Absturz)
+    assert git(pi, "rev-parse", "HEAD") == new
+    assert guard_mod.guard(pi, data) == "rollback"       # nie bereit geworden: zurueck
+    assert git(pi, "rev-parse", "HEAD") == old
+    assert not (data / system.PENDING).exists()
+    assert guard_mod.guard(pi, data) == "none"           # nie im Kreis
+    res = json.loads((data / system.RESULT).read_text())
+    assert (res["old"], res["new"], res["error"]) == (old, new, "")
+
+
+def test_guard_ignores_broken_pending_file(repos):
+    pi, data = repos
+    (data / system.PENDING).write_text("{kaputt")
+    assert guard_mod.guard(pi, data) == "none"
+    assert not (data / system.PENDING).exists()
+
+
+def make_system(pi, data, monkeypatch, smoke_error=""):
+    calls, said = [], []
+    monkeypatch.setattr(system, "_sudo", lambda args, timeout=10: calls.append(args)
+                        or subprocess.CompletedProcess(args, 0, "", ""))
+    sysm = system.System(lambda ev, d: said.append(d), repo=pi, pin_file=data / "pin.json")
+    monkeypatch.setattr(sysm, "_smoke_test", lambda: smoke_error)
+    monkeypatch.setattr(sysm, "_precompile", lambda: None)
+    return sysm, calls, said
+
+
+def test_failed_smoke_test_resets_without_restart(repos, monkeypatch):
+    pi, data = repos
+    old = git(pi, "rev-parse", "HEAD")
+    sysm, calls, said = make_system(pi, data, monkeypatch, smoke_error="ImportError: kaputt")
+    sysm._do_update()
+    assert git(pi, "rev-parse", "HEAD") == old
+    assert calls == [] and not (data / system.PENDING).exists()
+    assert said[-1]["state"] == "error" and "ImportError: kaputt" in said[-1]["msg"]
+
+
+def test_good_update_restarts_and_is_confirmed_when_ready(repos, monkeypatch):
+    pi, data = repos
+    old = git(pi, "rev-parse", "HEAD")
+    sysm, calls, said = make_system(pi, data, monkeypatch)
+    sysm._do_update()
+    new = git(pi, "rev-parse", "HEAD")
+    assert new != old and calls == [system.RESTART]
+    assert json.loads((data / system.PENDING).read_text()) == {"old": old, "new": new, "tries": 0}
+    after, _, _ = make_system(pi, data, monkeypatch)    # neuer Prozess nach dem Neustart
+    after.started()
+    assert not (data / system.PENDING).exists()
+    assert after.status()["update_state"] == "done"
+
+
+def test_rollback_is_reported_after_start(repos, monkeypatch):
+    pi, data = repos
+    (data / system.RESULT).write_text(json.dumps({"old": "a" * 40, "new": "b" * 40, "error": ""}))
+    sysm, _, _ = make_system(pi, data, monkeypatch)
+    sysm.started()
+    st = sysm.status()
+    assert st["update_state"] == "error" and "aaaaaaaa" in st["update_log"][0]
+    assert not (data / system.RESULT).exists()
+
+
+def test_smoke_test_runs_new_code(tmp_path):
+    """Probelauf: ein Stand, dessen --render abstuerzt, meldet den Fehler."""
+    pkg = tmp_path / "pynth"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "__main__.py").write_text("raise SystemExit('kaputt im neuen Stand')\n")
+    sysm = system.System(lambda *a: None, repo=tmp_path, data=tmp_path)
+    assert "kaputt im neuen Stand" in sysm._smoke_test()
+    (pkg / "__main__.py").write_text(
+        "import sys\nfrom pathlib import Path\nPath(sys.argv[sys.argv.index('--render') + 1]).write_bytes(b'x')\n")
+    assert sysm._smoke_test() == ""
+
+
+def test_notify_ready(tmp_path, monkeypatch):
+    path = str(tmp_path / "notify")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+        s.bind(path)
+        monkeypatch.setenv("NOTIFY_SOCKET", path)
+        system.notify_ready()
+        assert s.recv(64) == b"READY=1"
+    monkeypatch.delenv("NOTIFY_SOCKET")
+    system.notify_ready()                                # ohne systemd: nichts
+
+
+def test_guard_constants_match():
+    assert (guard_mod.PENDING, guard_mod.RESULT) == (system.PENDING, system.RESULT)

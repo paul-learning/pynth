@@ -8,6 +8,11 @@ Das Update braucht kein root: das Repo gehoert dem User pynth. Weil die Web-UI k
 Anmeldung hat, ist es durch eine kurze PIN geschuetzt (nicht das System-Passwort, das wuerde
 unverschluesselt uebers WLAN gehen). Gesetzt wird sie am Pi mit `python -m pynth --set-pin`,
 gespeichert nur als Hash in pin.json. Nach 5 Fehlversuchen ist 5 Minuten Pause.
+
+Rueckweg (#62): vor dem Neustart rendert der neue Stand einmal zur Probe (--render), sonst
+zurueck auf den alten Commit ohne Neustart. Danach merkt update-pending.json den alten Commit;
+wird der neue Stand nach dem Neustart nicht spielbereit, setzt deploy/update_guard.py (vor
+jedem Start, ausserhalb des Repos installiert) das Repo zurueck. started() meldet den Ausgang.
 """
 from __future__ import annotations
 
@@ -17,8 +22,10 @@ import hmac
 import logging
 import os
 import secrets
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -37,6 +44,9 @@ RESTART = [SYSTEMCTL, "--no-block", "restart", "pynth.service"]
 BRANCH = "main"
 PIN_ITER = 100_000
 MAX_FAILS, LOCK_S = 5, 300
+GUARD = Path("/usr/local/lib/pynth/update_guard.py")   # von deploy/install-system.sh
+PENDING, RESULT = "update-pending.json", "update-result.json"   # wie in deploy/update_guard.py
+SMOKE_TIMEOUT = 180
 MESSAGES = {
     "poweroff": "Pi fährt herunter. Wenn die grüne LED aus ist (ca. 20 s), kannst du den Stecker ziehen.",
     "reboot": "Pi startet neu. Die Seite lädt von selbst neu, sobald Pynth wieder läuft (ca. 1 Minute).",
@@ -49,6 +59,20 @@ def _sudo(args, timeout=10) -> subprocess.CompletedProcess:
 
 def _hash(pin: str, salt: bytes, iterations: int = PIN_ITER) -> str:
     return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, iterations).hex()
+
+
+def notify_ready():
+    """systemd (Type=notify) melden: spielbereit. Ohne NOTIFY_SOCKET (Laptop) passiert nichts."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return
+    if addr.startswith("@"):
+        addr = "\0" + addr[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(b"READY=1", addr)
+    except OSError as e:
+        log.warning("systemd-Meldung 'bereit' fehlgeschlagen: %s", e)
 
 
 def set_pin(pin_file: Path) -> int:
@@ -72,20 +96,24 @@ def set_pin(pin_file: Path) -> int:
 
 
 class System:
-    def __init__(self, broadcast, before_shutdown=None, repo: Path | None = None, pin_file: Path | None = None):
+    def __init__(self, broadcast, before_shutdown=None, repo: Path | None = None, pin_file: Path | None = None,
+                 data: Path | None = None):
         """broadcast(event, data): Live-Meldung an alle Browser.
         before_shutdown(): Zustand sichern, Noten aus (vor Ausschalten/Neustart).
-        repo: Git-Checkout von Pynth, pin_file: pin.json (PIN-Hash fuer das Update)."""
+        repo: Git-Checkout von Pynth, pin_file: pin.json (PIN-Hash fuer das Update),
+        data: Nutzerdaten-Ordner (update-pending.json, Standard: Ordner von pin_file)."""
         self.broadcast = broadcast
         self.before_shutdown = before_shutdown or (lambda: None)
         self.repo = Path(repo) if repo else None
         self.pin_file = Path(pin_file) if pin_file else None
+        self.data = Path(data) if data else (self.pin_file.parent if self.pin_file else None)
         self.busy = None
         self._lock = threading.Lock()
         self._allowed: dict[str, bool] = {}
         self._fails = 0
         self._locked_until = 0.0
         self.update_log: list[str] = []
+        self.update_state = ""
 
     def allowed(self, cmd: str) -> bool:
         """Darf pynth den Befehl per sudo ausfuehren? (sudo -l prueft nur, fuehrt nichts aus)"""
@@ -99,7 +127,8 @@ class System:
 
     def status(self) -> dict:
         return {"setup": all(self.allowed(c) for c in COMMANDS), "busy": self.busy,
-                "update_setup": self._update_ready(), "update_log": self.update_log}
+                "update_setup": self._update_ready(), "update_log": self.update_log,
+                "update_state": self.update_state}
 
     def power(self, cmd: str) -> dict:
         """cmd = "poweroff" oder "reboot"."""
@@ -140,7 +169,7 @@ class System:
     def _update_ready(self) -> dict:
         """Was fehlt noch fuers Update? (fuer den Hinweis in der Web-UI)"""
         return {"pin": self._pin() is not None, "restart": self.allowed("restart"),
-                "git": bool(self.repo and (self.repo / ".git").exists())}
+                "git": bool(self.repo and (self.repo / ".git").exists()), "rollback": GUARD.exists()}
 
     def check_pin(self, pin) -> str | None:
         """None = PIN stimmt, sonst Fehlermeldung."""
@@ -182,13 +211,14 @@ class System:
                 return {"ok": False, "error": "Neustart nicht eingerichtet. Einmal am Pi ausführen: "
                                               "sudo bash /home/pynth/pynth/deploy/install-system.sh"}
             self.busy = "update"
-        self.update_log = []
+        self.update_log, self.update_state = [], ""
         threading.Thread(target=self._update_worker, name="update", daemon=True).start()
         return {"ok": True}
 
     def _say(self, msg: str, state: str = "running"):
         log.info("Update: %s", msg)
         self.update_log.append(msg)
+        self.update_state = state
         self.broadcast(events.UPDATE, {"state": state, "msg": msg, "log": self.update_log})
 
     def _git(self, *args, timeout=30) -> subprocess.CompletedProcess:
@@ -227,7 +257,7 @@ class System:
                   + ("\n..." if len(commits) > 15 else ""))
         changed = set(self._git("diff", "--name-only", old, new).stdout.split())
         notes = []
-        if changed & {"deploy/pynth.service", "deploy/pynth-system.sudoers"}:
+        if changed & {"deploy/pynth.service", "deploy/pynth-system.sudoers", "deploy/update_guard.py"}:
             notes.append("Dienst-Datei/sudo-Regel geändert: per SSH "
                          "sudo bash /home/pynth/pynth/deploy/install-system.sh ausführen.")
         if "requirements.txt" in changed:
@@ -236,9 +266,55 @@ class System:
             notes.append("WLAN-Skript geändert: per SSH sudo bash /home/pynth/pynth/deploy/install-wifi.sh")
         for n in notes:
             self._say("Hinweis: " + n)
-        # C-Kern und Bytecode jetzt bauen, dann startet Pynth gleich danach schnell
-        if "pynth/_kernel.c" in changed:
-            self._say("Übersetze den C-Kern ...")
+        # Probelauf im neuen Stand: baut dabei auch den C-Kern, dann startet Pynth gleich schnell
+        self._say("Übersetze den C-Kern ..." if "pynth/_kernel.c" in changed else "Teste den neuen Stand ...")
+        err = self._smoke_test()
+        if err:
+            if self._git("reset", "--hard", old).returncode == 0:
+                self._precompile()              # C-Kern des alten Stands (meist noch im Cache)
+                head = "Der neue Stand startet nicht. Zurück auf den alten Stand, Pynth läuft weiter wie vorher."
+            else:
+                head = f"Der neue Stand startet nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old[:12]}"
+            return self._say(head + "\n" + err, "error")
+        self._precompile()
+        if not GUARD.exists():
+            self._say("Hinweis: Ohne Rückweg, falls der neue Stand nach dem Neustart nicht läuft. Einrichten per SSH: "
+                      "sudo bash /home/pynth/pynth/deploy/install-system.sh")
+        self._say("Starte Pynth neu ... die Seite lädt gleich von selbst neu.", "restarting")
+        try:
+            self.before_shutdown()
+        except Exception:
+            log.exception("Zustand vor dem Neustart nicht gesichert")
+        if self.data:
+            save_json(self.data / PENDING, {"old": old, "new": new, "tries": 0}, backup=False)
+        r = _sudo(RESTART)
+        if r.returncode != 0:
+            if self.data:
+                (self.data / PENDING).unlink(missing_ok=True)
+            self._say("Neustart fehlgeschlagen: " + ((r.stderr or r.stdout).strip()[-300:] or str(r.returncode))
+                      + ". Das Update ist geladen, wirkt aber erst nach einem Neustart.", "error")
+
+    def _smoke_test(self) -> str:
+        """Neuen Stand in einem eigenen Prozess eine kurze Demo rendern lassen.
+        Leer = gut, sonst die letzten Zeilen der Fehlermeldung."""
+        with tempfile.TemporaryDirectory(prefix="pynth-check-") as tmp:
+            cmd = [sys.executable, "-m", "pynth", "--render", str(Path(tmp) / "check.wav")]
+            if self.data:
+                cmd += ["--data", str(self.data)]
+            try:
+                r = subprocess.run(cmd, cwd=str(self.repo), capture_output=True, text=True,
+                                   timeout=SMOKE_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                return f"Probelauf nach {SMOKE_TIMEOUT} s abgebrochen"
+            except OSError as e:
+                return str(e)
+            if r.returncode == 0 and (Path(tmp) / "check.wav").exists():
+                return ""
+            lines = (r.stderr or r.stdout).strip().splitlines()
+            return "\n".join(lines[-6:]) or f"Fehler {r.returncode}"
+
+    def _precompile(self):
+        """C-Kern und Bytecode bauen, damit der naechste Start schnell ist."""
         try:
             subprocess.run([sys.executable, "-c", "import pynth.fast"], cwd=str(self.repo),
                            capture_output=True, timeout=300)
@@ -246,12 +322,26 @@ class System:
                            capture_output=True, timeout=120)
         except (OSError, subprocess.SubprocessError) as e:
             log.info("Vorab-Uebersetzen uebersprungen: %s", e)
-        self._say("Starte Pynth neu ... die Seite lädt gleich von selbst neu.", "restarting")
-        try:
-            self.before_shutdown()
-        except Exception:
-            log.exception("Zustand vor dem Neustart nicht gesichert")
-        r = _sudo(RESTART)
-        if r.returncode != 0:
-            self._say("Neustart fehlgeschlagen: " + ((r.stderr or r.stdout).strip()[-300:] or str(r.returncode))
-                      + ". Das Update ist geladen, wirkt aber erst nach einem Neustart.", "error")
+
+    def started(self):
+        """Einmal, wenn Pynth spielbereit ist: offenes Update bestaetigen bzw. Rueckweg melden."""
+        if not self.data:
+            return
+        pending, result = self.data / PENDING, self.data / RESULT
+        if pending.exists():
+            p = load_json(pending) or {}
+            pending.unlink(missing_ok=True)
+            self.update_log = [f"Update installiert, Pynth läuft (Stand {str(p.get('new', ''))[:8]})"]
+            self.update_state = "done"
+            log.info("Update: neuer Stand laeuft")
+        if result.exists():
+            r = load_json(result) or {}
+            result.unlink(missing_ok=True)
+            old, new = str(r.get("old", ""))[:8], str(r.get("new", ""))[:8]
+            if r.get("error"):
+                msg = (f"Der neue Stand ({new}) startete nicht, Zurücksetzen fehlgeschlagen. "
+                       f"Per SSH: git reset --hard {old}")
+            else:
+                msg = f"Der neue Stand ({new}) startete nicht. Pynth ist automatisch zurück auf {old}."
+            self.update_log, self.update_state = [msg], "error"
+            log.warning("Update: %s", msg)

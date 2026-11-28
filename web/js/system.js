@@ -15,7 +15,9 @@ function setSys(st) {
   if (!u.pin) miss.push(tr('keine PIN gesetzt'));
   $('#updstate').innerHTML = miss.length ? tr('Noch nicht bereit ({list}). Einmal am Pi ausführen: {cmd}', {list: miss.join(', '), cmd: SETUP_CMD}) : '';
   $('#updgo').disabled = !!miss.length || !!st.busy;
-  if (st.update_log && st.update_log.length && !$('#updlog').textContent) $('#updlog').textContent = trLog(st.update_log);
+  if (st.update_log && st.update_log.length && !$('#updlog').textContent) {
+    $('#updlog').textContent = trLog(st.update_log); $('#updlog').className = st.update_state === 'error' ? 'err' : '';
+  }
 }
 function showUpdate(d) {
   const l = $('#updlog');
