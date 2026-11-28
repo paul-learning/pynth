@@ -15,12 +15,8 @@ import time
 T_START = time.monotonic()                  # vor den teuren Importen (numpy, C-Kern)
 
 import argparse
-import gc
 import logging
-import os
-import signal
 import sys
-import threading
 import wave
 from pathlib import Path
 
@@ -30,14 +26,12 @@ try:                                         # C-Kern frueh laden: ohne ihn klar
     from . import fast  # noqa: F401
 except RuntimeError as e:                    # fast.KernelMissing
     sys.exit(f"pynth: {e}")
+from . import app
+from .app import ROOT
+from .datadir import default_dir, prepare
 from .engine import Engine
 from .leds import StatusLed
 from .params import ParamStore
-from .datadir import default_dir, prepare
-from .presets import PresetStore, flatten, nest
-from .storage import load_json, save_json
-
-ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("pynth")
 
 
@@ -54,15 +48,6 @@ def log_startup(stage: str, t_import: float):
     log.info("Startzeit %s: %.1f s nach Prozessstart (Importe %.1f s)%s", stage,
              time.monotonic() - T_START, t_import,
              f", {up:.1f} s nach dem Booten" if up is not None else "")
-
-
-def save_state(state_file, params):
-    try:
-        st = nest(params.values, params.preset_name)
-        st["ranges"] = params.ranges()                 # z.B. eingestellter BPM-Bereich
-        save_json(state_file, st)
-    except OSError as e:
-        log.warning("Kann %s nicht schreiben: %s", state_file, e)
 
 
 def parse_args():
@@ -95,12 +80,6 @@ def parse_args():
                     help="Status-LED unter /sys/class/leds (Standard: ACT bzw. led0, 'off' = keine)")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args()
-
-
-def import_sounddevice():
-    os.environ.setdefault("SOUNDDEVICE_BACKEND", "alsa")   # wie im funktionierenden Setup
-    import sounddevice as sd
-    return sd
 
 
 def midi_monitor():
@@ -150,17 +129,6 @@ def bench(args):
               f"99% der Bloecke unter {times[int(runs * 0.99) - 1] / budget * 100:4.0f}%")
 
 
-def make_realtime(prio: int):
-    """Audio-Thread auf SCHED_FIFO setzen, damit Web/MIDI/WLAN ihn nicht ausbremsen.
-    Braucht LimitRTPRIO im systemd-Dienst oder die Gruppe audio mit rtprio."""
-    try:
-        os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(prio))   # 0 = dieser Thread
-        log.info("Audio-Thread laeuft mit Echtzeit-Prioritaet %d", prio)
-    except (PermissionError, OSError, AttributeError) as e:
-        log.warning("Keine Echtzeit-Prioritaet fuer Audio (%s). Dienst-Datei neu kopieren, "
-                    "siehe README 'Latenz'", e)
-
-
 def render_demo(args, params):
     eng = Engine(params, args.samplerate)
     n, sr = args.blocksize, args.samplerate
@@ -191,7 +159,7 @@ def main():
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     if args.list_devices:
-        print(import_sounddevice().query_devices())
+        print(app.import_sounddevice().query_devices())
         return
     if args.bench:
         return bench(args)
@@ -201,132 +169,19 @@ def main():
         from .system import set_pin
         sys.exit(set_pin(prepare(args.data or default_dir(), ROOT) / "pin.json"))
 
+    if args.render:
+        _, _, params = app.load_params(args)
+        return render_demo(args, params)
+
     t_import = time.monotonic() - T_START
-    led = StatusLed("off" if args.render else args.led)
+    led = StatusLed(args.led)
     led.starting()
     try:
-        run(args, led, t_import)
+        app.run(app.build(args), led, lambda stage: log_startup(stage, t_import))
     except BaseException:
         led.error()
         raise
     led.restore()
-
-
-def run(args, led, t_import):
-    data = prepare(args.data or default_dir(), ROOT)
-    log.info("Nutzerdaten: %s", data)
-    presets = PresetStore(data / "presets", builtin=ROOT / "presets")
-    params = ParamStore()
-    state_file = data / "state.json"
-    if args.preset:
-        params.load_flat(presets.load(args.preset), args.preset)
-    else:                                              # letzter Zustand vor dem Neustart
-        st = load_json(state_file)
-        if isinstance(st, dict):
-            for pid, r in (st.pop("ranges", None) or {}).items():
-                try:
-                    params.set_range(pid, *r)
-                except (TypeError, ValueError):
-                    pass
-            params.load_flat(flatten(st), st.get("name", "Init"))
-    params.dirty = False
-
-    if args.render:
-        return render_demo(args, params)
-
-    engine = Engine(params, args.samplerate)
-
-    from .controller import Controller
-    controller = Controller(params, data / "controller.json")
-    def transport(action: str):                        # Record/Stop/Play -> Looper, Vor/Zurueck -> Takte
-        if action in ("bar_add", "bar_remove"):
-            params.set("looper.bars", params.values["looper.bars"] + (1 if action == "bar_add" else -1),
-                       source="midi")
-        else:
-            engine.looper_cmd(action)
-    controller.on_transport = transport
-    midi = None
-    if not args.no_midi:
-        from .midi import MidiManager
-        midi = MidiManager(engine, params, data / "midi_map.json", controller)
-        midi.start()
-
-    audio_info = {"samplerate": args.samplerate, "blocksize": args.blocksize,
-                  "latency_ms": round(args.blocksize / args.samplerate * 1000), "audio": "aus"}
-    stream = None
-    if not args.no_audio:
-        sd = import_sounddevice()
-        ch = args.channels
-        rt_pending = [args.rt_prio > 0]
-
-        def callback(outdata, frames, time_info, status):
-            if rt_pending[0]:                  # einmalig im Audio-Thread selbst
-                rt_pending[0] = False
-                make_realtime(args.rt_prio)
-            if status.output_underflow:
-                engine.stats["underruns"] += 1
-            try:
-                block = engine.render(frames)
-            except Exception:
-                log.exception("Fehler im Audio-Callback")
-                outdata.fill(0)
-                return
-            outdata[:] = block[:, None] if ch > 1 else block.reshape(-1, 1)
-
-        device = int(args.device) if args.device and args.device.isdigit() else args.device
-        try:
-            latency = float(args.latency)
-        except ValueError:
-            latency = args.latency
-        try:
-            stream = sd.OutputStream(samplerate=args.samplerate, blocksize=args.blocksize, latency=latency,
-                                     dtype="float32", channels=ch, device=device, callback=callback)
-            stream.start()
-        except Exception:
-            log.exception("Audio konnte nicht starten")
-            raise
-        audio_info["audio"] = str(sd.query_devices(stream.device)["name"])
-        audio_info["latency_ms"] = round(stream.latency * 1000)
-        log.info("Audio laeuft: %s, %d Hz, Block %d, Ausgabe-Latenz %.0f ms",
-                 audio_info["audio"], args.samplerate, args.blocksize, stream.latency * 1000)
-        log_startup("Audio laeuft", t_import)
-
-    else:                                              # ohne Soundkarte: Engine trotzdem takten
-        def dummy_audio():
-            while True:
-                engine.render(args.blocksize)
-                time.sleep(args.blocksize / args.samplerate)
-        threading.Thread(target=dummy_audio, name="dummy-audio", daemon=True).start()
-
-    # Weniger Aussetzer im Audio-Thread: andere Threads geben den GIL frueher ab,
-    # und der Garbage Collector muss die beim Start angelegten Objekte nie mehr pruefen.
-    sys.setswitchinterval(0.001)
-    gc.collect()
-    gc.freeze()
-
-    from .web import App, serve
-    httpd = serve(App(params, engine, presets, midi, ROOT / "web", audio_info, controller,
-                      save_state=lambda: save_state(state_file, params),
-                      repo=ROOT, pin_file=data / "pin.json", allow_hosts=args.allow_host), args.host, args.port)
-    log_startup("Web-UI laeuft", t_import)
-    led.ready()
-
-    stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    signal.signal(signal.SIGINT, lambda *_: stop.set())
-    while not stop.wait(5.0):                          # alle 5 s Zustand sichern, falls geaendert
-        if params.dirty:
-            params.dirty = False
-            save_state(state_file, params)
-    log.info("Beende ...")
-    if params.dirty:
-        save_state(state_file, params)
-    if stream:
-        stream.stop()
-        stream.close()
-    if midi:
-        midi.stop()
-    httpd.shutdown()
 
 
 if __name__ == "__main__":
