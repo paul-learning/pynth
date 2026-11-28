@@ -24,6 +24,7 @@ import json
 import re
 from pathlib import Path
 
+from . import events
 from .params import DROPPED, PARAMS, RENAMED, delay_from_mix
 from .storage import load_json, save_json
 
@@ -144,6 +145,20 @@ class PresetStore:
         if name in hidden:
             self._set_hidden(hidden - {name})
         return f
+
+    def save_current(self, params, name) -> str:
+        """Aktuelle Werte als Preset sichern und zum aktiven machen. Liefert den bereinigten Namen."""
+        name = str(name).strip()[:60] or "Unbenannt"
+        self.save(name, params.values)
+        params.preset_name = name
+        params.bus.publish(events.PRESETS, {"presets": self.list(), "preset": name})
+        return name
+
+    def remove(self, params, name: str) -> bool:
+        """Preset loeschen (Start-Presets nur ausblenden) und die Liste neu melden."""
+        ok = self.delete(name)
+        params.bus.publish(events.PRESETS, {"presets": self.list(), "preset": params.preset_name})
+        return ok
 
     def delete(self, name: str) -> bool:
         f = self._scan(self.folder).get(name)

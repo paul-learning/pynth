@@ -184,6 +184,33 @@ class Controller:
         return True
 
     @_locked
+    def note_hint(self, channel: int, note: int, learning: bool) -> str | None:
+        """Belegte Taste wurde gedrueckt: Text, warum sie nicht spielt (None = nichts zeigen)."""
+        role = None if learning else self.role_of("note", channel, note)
+        if role:
+            return (f"Note {note} (Kanal {channel}) ist als {role} belegt und spielt "
+                    "nicht. Lösen: in der Web-UI Rechtsklick auf das Feld.")
+        return None
+
+    @_locked
+    def learn_direct(self, spec: str, pid: str) -> tuple[bool, str, float]:
+        """MIDI-Learn eines Reglers auf den Eingang spec ("cc:1:74").
+        Ist der Eingang ein Bank-Knob, landet der Regler in der aktiven Bank. Sonst wird er
+        direkt (in allen Baenken) belegt und der Eingang hier vergessen.
+        Liefert (in_bank, Hinweistext, Anzeigedauer in s)."""
+        label = self.params.params[pid].label
+        knob = self.knob_index(spec)
+        if knob is not None:
+            self.assign(self.bank, knob, pid)
+            log.info("MIDI-Learn: Bank %d Knob %d -> %s", self.bank + 1, knob + 1, pid)
+            return True, f"Gelernt: {label} -> Knob {knob + 1} in Bank {self.bank + 1}", 3
+        self.forget_input(spec)                  # Knopf ist jetzt direkt belegt
+        cc = spec.rsplit(":", 1)[1]
+        return False, (f"CC {cc} ist kein Bank-Knob -> {label} gilt in ALLEN Bänken. "
+                       "Falls das ein Bank-Knob sein soll: Knobs unter "
+                       "'Controller einrichten' neu anlernen."), 6
+
+    @_locked
     def role_of(self, kind: str, channel: int, number: int) -> str | None:
         """Wofuer ist dieser Eingang belegt? (Text fuer die Web-UI, z.B. 'Looper-Taste Takt +')"""
         for i, s in enumerate(self.config["transport"]):
