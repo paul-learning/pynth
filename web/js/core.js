@@ -5,6 +5,55 @@ const $ = s => document.querySelector(s);
 let schema = {}, values = {}, midi = {map:{}, learn:null, ports:[]}, ctrl = null;
 const ui = {};   // id -> {slider, val, seg, learn}
 
+// --- Sprache (#40): Texte sind deutsch, TEXTS (/js/texts.js aus pynth/i18n.py) hat das Englische ---
+let LANG = DEFAULT_LANG;
+try { const l = localStorage.getItem('pynthLang'); if (LANGS.includes(l)) LANG = l; } catch (e) {}
+document.documentElement.lang = LANG;
+const T = TEXTS[LANG] || {};
+// Meldungen vom Server mit eingesetzten Werten ("Verbinde mit X ...") am Muster erkennen
+const NESTED = new Set(['label', 'role', 'name', 'what', 'msg', 'note']);   // diese Teile auch übersetzen
+const PATTERNS = Object.keys(T).filter(k => /\{\w+\}/.test(k)).map(k => {
+  const names = [], src = k.split(/(\{\w+\})/).map(part => {
+    const m = part.match(/^\{(\w+)\}$/);
+    if (m) { names.push(m[1]); return '([\\s\\S]+?)'; }
+    return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('');
+  return {re: new RegExp('^' + src + '$'), names, key: k};
+});
+const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (m, k) => k in vars ? vars[k] : m);
+const trCache = new Map();
+// tr("Text") oder tr("{n} Takte", {n}): auf Englisch aus TEXTS, sonst (oder wenn er fehlt) der deutsche Text
+function tr(s, vars) {
+  if (s == null) return s;
+  s = String(s);
+  if (vars) return fill(T[s] ?? s, vars);
+  if (LANG === 'de' || !s) return s;
+  if (s in T) return T[s];
+  if (trCache.has(s)) return trCache.get(s);
+  let out = s;
+  for (const p of PATTERNS) {
+    const m = s.match(p.re); if (!m) continue;
+    const v = {}; p.names.forEach((n, i) => v[n] = NESTED.has(n) ? tr(m[i + 1]) : m[i + 1]);
+    out = fill(T[p.key], v); break;
+  }
+  if (trCache.size < 500) trCache.set(s, out);
+  return out;
+}
+// Feste Texte aus index.html (Text, title, placeholder) einmal beim Laden übersetzen
+function trPage() {
+  if (LANG === 'de') return;
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) {
+    if (n.parentElement.closest('script, style, code, pre')) continue;
+    const t = n.nodeValue.replace(/\s+/g, ' ').trim();
+    if (t && t in T) n.nodeValue = (/^\s/.test(n.nodeValue) ? ' ' : '') + T[t] + (/\s$/.test(n.nodeValue) ? ' ' : '');
+  }
+  for (const el of document.querySelectorAll('[title], [placeholder], [data-empty]'))
+    for (const a of ['title', 'placeholder', 'data-empty']) { const v = el.getAttribute(a); if (v && v in T) el.setAttribute(a, T[v]); }
+}
+trPage();
+$('#lang').value = LANG;
+$('#lang').onchange = e => { try { localStorage.setItem('pynthLang', e.target.value); } catch (err) {} location.reload(); };
+
 // --- Umrechnung (identisch zu params.py, Test: tests/test_web_js.py) ---
 // Wie Pythons round(): bei genau ,5 zur geraden Zahl (sonst zeigt die UI 17, der Pi speichert 16)
 function roundEven(q) { const r = Math.round(q); return Math.abs(q % 1) === 0.5 && r % 2 ? r - 1 : r; }
@@ -18,12 +67,12 @@ function toNorm(p, v) {
   return p.curve === 'exp' ? Math.log(v / p.min) / Math.log(p.max / p.min) : (v - p.min) / (p.max - p.min);
 }
 // Anzeige einer Auswahl: Text vom Server (Param.labels), gespeichert wird sprachneutral (#75)
-function label(p, c) { const i = p.choices.indexOf(c); return (p.labels && p.labels[i]) || c; }
+function label(p, c) { const i = p.choices.indexOf(c); return tr((p.labels && p.labels[i]) || c); }
 function fmt(p, v) {
   if (p.choices.length) return label(p, v);
   let s = Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(p.step ? 0 : 2);
   if (p.unit === 'Hz' && v >= 1000) return (v / 1000).toFixed(v >= 10000 ? 1 : 2) + ' kHz';
-  return s + (p.unit ? ' ' + p.unit : '');
+  return s + (p.unit ? ' ' + tr(p.unit) : '');
 }
 
 // Browser-Seite der Diagnose: Antwortzeit der Anfragen an den Pi und Haenger im Browser selbst
@@ -50,16 +99,16 @@ function build(state) {
     schema[p.id] = p;
     if (!cards[p.group]) {
       const c = document.createElement('section'); c.className = 'card';
-      c.innerHTML = `<h2>${state.groups[p.group] || p.group}</h2>`;
+      c.innerHTML = `<h2>${tr(state.groups[p.group] || p.group)}</h2>`;
       main.appendChild(c); cards[p.group] = c;
     }
     const row = document.createElement('div'); row.className = p.choices.length ? 'row choice' : 'row';
-    row.innerHTML = `<label>${p.label}</label><div class="ctl"></div><span class="val"></span>`;
+    row.innerHTML = `<label>${tr(p.label)}</label><div class="ctl"></div><span class="val"></span>`;
     const learn = document.createElement('button'); learn.className = 'learn'; learn.textContent = 'L';
-    learn.title = 'MIDI-Learn: klicken, dann Knopf am Controller bewegen. Rechtsklick = Zuordnung löschen';
+    learn.title = tr('MIDI-Learn: klicken, dann Knopf am Controller bewegen. Rechtsklick = Zuordnung löschen');
     learn.onclick = () => post('/api/midi/learn', {id: midi.learn === p.id ? null : p.id});
     learn.oncontextmenu = e => { e.preventDefault();      // am Tablet = langes Druecken: erst nachfragen
-      if (learn.classList.contains('mapped') && !confirm(`Zuordnung von "${p.label}" löschen?`)) return;
+      if (learn.classList.contains('mapped') && !confirm(tr('Zuordnung von "{name}" löschen?', {name: tr(p.label)}))) return;
       post('/api/midi/unmap', {id: p.id}); };
     row.appendChild(learn);
     const ctl = row.querySelector('.ctl'), entry = {val: row.querySelector('.val'), learn};
@@ -109,25 +158,25 @@ function refreshMidi() {
     const k = byParam[id], kn = bankParams.indexOf(id);
     e.learn.classList.toggle('mapped', !!k || kn >= 0); e.learn.classList.toggle('armed', midi.learn === id);
     e.learn.textContent = kn >= 0 ? 'K' + (kn + 1) : k ? k.split(':')[1] : 'L';
-    e.learn.title = kn >= 0 ? `Knob ${kn + 1} in Bank ${ctrl.bank + 1} - Rechtsklick entfernt`
-      : k ? `CC ${k.split(':')[1]} (Kanal ${k.split(':')[0]}), alle Bänke - Rechtsklick löscht`
-      : 'MIDI-Learn: klicken, dann Knob drehen (Bank-Knob = aktive Bank, anderer Regler = alle Bänke)';
+    e.learn.title = kn >= 0 ? tr('Knob {k} in Bank {b} - Rechtsklick entfernt', {k: kn + 1, b: ctrl.bank + 1})
+      : k ? tr('CC {cc} (Kanal {ch}), alle Bänke - Rechtsklick löscht', {cc: k.split(':')[1], ch: k.split(':')[0]})
+      : tr('MIDI-Learn: klicken, dann Knob drehen (Bank-Knob = aktive Bank, anderer Regler = alle Bänke)');
   }
   if (midi.log) $('#midilog').textContent = midi.log.join('\n');
-  $('#midiinfo').textContent = 'MIDI: ' + (midi.ports && midi.ports.length ? midi.ports.join(', ') : 'kein Gerät')
-    + (midi.learn ? `  |  Learn aktiv fuer "${schema[midi.learn].label}" - Knopf bewegen ...` : '')
-    + (midi.last ? `  |  zuletzt: ${midi.last}` : '');
+  $('#midiinfo').textContent = 'MIDI: ' + (midi.ports && midi.ports.length ? midi.ports.join(', ') : tr('kein Gerät'))
+    + (midi.learn ? '  |  ' + tr('Learn aktiv fuer "{name}" - Knopf bewegen ...', {name: tr(schema[midi.learn].label)}) : '')
+    + (midi.last ? '  |  ' + tr('zuletzt: {msg}', {msg: tr(midi.last)}) : '');
 }
 
 function setPresets(list, current) {
   const sel = $('#presets'); sel.innerHTML = '';
-  const cur = document.createElement('option'); cur.value = ''; cur.textContent = `Aktuell: ${current}`;
+  const cur = document.createElement('option'); cur.value = ''; cur.textContent = tr('Aktuell: {name}', {name: current});
   sel.appendChild(cur);
   for (const n of list) { const o = document.createElement('option'); o.value = o.textContent = n; sel.appendChild(o); }
   $('#pname').value = current;
 }
 
 function setStatus(s) {
-  $('#status').innerHTML = `CPU ${(s.load * 100).toFixed(0)}% &middot; Stimmen ${s.voices} &middot; Peak ${s.peak.toFixed(2)}`
-    + ` &middot; Underruns ${s.underruns}<br>${s.audio} &middot; ${s.blocksize} Samples (${s.latency_ms} ms)`;
+  $('#status').innerHTML = `CPU ${(s.load * 100).toFixed(0)}% &middot; ${tr('Stimmen')} ${s.voices} &middot; Peak ${s.peak.toFixed(2)}`
+    + ` &middot; Underruns ${s.underruns}<br>${tr(s.audio)} &middot; ${s.blocksize} Samples (${s.latency_ms} ms)`;
 }

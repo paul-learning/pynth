@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/icon-192.png">
 <link rel="stylesheet" href="/app.css">
+<script defer src="/js/texts.js"></script>
 <script defer src="/js/core.js"></script>
 <script defer src="/js/ctrl.js"></script>
 <script defer src="/js/looper.js"></script>
@@ -39,6 +40,7 @@
   </div>
   <span id="bankpill" title="Aktive Knob-Bank (Pads am Controller schalten um)" hidden></span>
   <div id="status">verbinde ...</div>
+  <select id="lang" title="Sprache"><option value="en">EN</option><option value="de">DE</option></select>
 </header>
 <section id="live">
   <div id="livehead"><span id="livebank">Bank 1</span>
@@ -109,7 +111,7 @@
     <div class="slots" id="nextslot"></div>
     <div class="slots">Mod-Rad steuert: <select id="modwheel"></select></div>
     <p>MIDI-Monitor (letzte 40 Nachrichten, zum Kopieren markieren):</p>
-    <pre id="midilog"></pre>
+    <pre id="midilog" data-empty="noch nichts empfangen"></pre>
     <div class="slots">Knobs nach Bankwechsel: <select id="takeover">
       <option value="jump">sofort greifen (voller Weg)</option>
       <option value="pickup">erst abholen (Soft-Takeover, nichts springt)</option></select></div>

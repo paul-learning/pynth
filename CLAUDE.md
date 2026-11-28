@@ -3,7 +3,7 @@
 Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 
 ## Architektur in einem Absatz
-`params.py` ist die einzige Quelle fuer Regler (ID, Bereich, Kurve). Audio: `engine.py` (Audio-Thread, nur Ablauf pro Block) -> `voices.py` (Stimmen), `fx.py` (Effekte), `looper.py`, `dsp.py`, `fast.py` + `_kernel.c` (per ctypes). Eingang: `midi.py` (rtmidi-Threads) -> `controller.py`. UI und System: `web.py` (HTTP-Threads, SSE; liefert `web/index.html`, `web/app.css`, `web/js/*.js`), `events.py` (Event-Bus, alle Event-Namen), `wifi.py`, `system.py` (sudo). Daten: `storage.py` (atomar), `presets.py`. Verdrahtung, Start und Hauptschleife: `app.py`; `__main__.py` ist nur Kommandozeile.
+`params.py` ist die einzige Quelle fuer Regler (ID, Bereich, Kurve). Audio: `engine.py` (Audio-Thread, nur Ablauf pro Block) -> `voices.py` (Stimmen), `fx.py` (Effekte), `looper.py`, `dsp.py`, `fast.py` + `_kernel.c` (per ctypes). Eingang: `midi.py` (rtmidi-Threads) -> `controller.py`. UI und System: `web.py` (HTTP-Threads, SSE; liefert `web/index.html`, `web/app.css`, `web/js/*.js`), `events.py` (Event-Bus, alle Event-Namen), `i18n.py` (englische Texte, als `/js/texts.js`), `wifi.py`, `system.py` (sudo). Daten: `storage.py` (atomar), `presets.py`. Verdrahtung, Start und Hauptschleife: `app.py`; `__main__.py` ist nur Kommandozeile.
 
 ## Regeln
 - Audio-Thread: keine Locks, kein I/O, keine Logs, keine Broadcasts (Ziel, siehe ARCH-R1-6).
@@ -15,6 +15,7 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 - Neue Features verdrahten nur in `app.py` (#71); kein Feature-Code in `__main__`, `midi.py`, `web.py` ausser einem Aufruf.
 - Regeln stehen auf dem Server: der Browser bekommt Grenzen, Texte und abgeleitete Werte, statt sie selbst zu kennen (#74).
 - Gespeicherte Werte sind sprachneutral (`off`/`on`), die Anzeige uebersetzt (#75).
+- UI-Texte sind deutsch im Code; im JS ueber `tr('...')`, Englisch in `pynth/i18n.py` (#40). `tests/test_i18n.py` meldet fehlende Eintraege.
 - Refactoring-Plan und Zielstruktur: `docs/reviews/2026-11-28-r1-architecture.md`, Abschnitt Wartbarkeit (#76).
 
 ## Threads

@@ -4,19 +4,19 @@
 // --- WLAN ---
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 function setWifi(w) {
-  const sum = !w.available ? 'kein WLAN-Gerät' : w.mode === 'hotspot' ? `Hotspot aktiv (${w.ip || '10.42.0.1'})`
-    : w.mode === 'client' ? `verbunden mit ${w.connection}${w.ip ? ' · ' + w.ip : ''}`
-    : w.mode === 'connecting' ? 'verbinde ...' : 'nicht verbunden';
+  const sum = !w.available ? tr('kein WLAN-Gerät') : w.mode === 'hotspot' ? tr('Hotspot aktiv ({ip})', {ip: w.ip || '10.42.0.1'})
+    : w.mode === 'client' ? tr('verbunden mit {name}', {name: w.connection}) + (w.ip ? ' · ' + w.ip : '')
+    : w.mode === 'connecting' ? tr('verbinde ...') : tr('nicht verbunden');
   $('#wifisum').textContent = sum;
-  $('#wifistate').innerHTML = w.busy ? esc(w.busy)
-    : !w.setup ? 'WLAN-Setup ist noch nicht installiert: <code>sudo bash /home/pynth/pynth/deploy/install-wifi.sh</code>'
+  $('#wifistate').innerHTML = w.busy ? esc(tr(w.busy))
+    : !w.setup ? tr('WLAN-Setup ist noch nicht installiert: {cmd}', {cmd: '<code>sudo bash /home/pynth/pynth/deploy/install-wifi.sh</code>'})
     : '';
   for (const b of ['#wifiscan', '#wifihs', '#wifigo', '#wifiknown', '#wifirescan']) $(b).disabled = !!w.busy || !w.setup;
   const hs = w.mode === 'hotspot';
   $('#wifiknown').hidden = $('#wifirescan').hidden = !hs; $('#wifihs').hidden = hs;
-  $('#wifiscan').textContent = hs ? 'Liste zeigen' : 'WLANs suchen';
+  $('#wifiscan').textContent = tr(hs ? 'Liste zeigen' : 'WLANs suchen');
   if (hs && $('#wifi').open && !wifiListed && !w.busy) showWifiList();   // im Hotspot gleich die Liste zeigen
-  if (w.last && !w.busy) { const m = $('#wifimsg'); m.textContent = w.last.msg; m.className = w.last.ok ? 'ok' : 'err'; }
+  if (w.last && !w.busy) { const m = $('#wifimsg'); m.textContent = tr(w.last.msg); m.className = w.last.ok ? 'ok' : 'err'; }
 }
 let wifiListed = false;
 const loadWifi = () => fetch('/api/wifi').then(r => r.json()).then(setWifi).catch(() => {});
@@ -26,45 +26,45 @@ $('#wifiscan').onclick = () => showWifiList();
 async function showWifiList() {
   wifiListed = true;
   const list = $('#wifilist'), m = $('#wifimsg');
-  list.textContent = 'suche ...'; m.textContent = ''; m.className = '';
+  list.textContent = tr('suche ...'); m.textContent = ''; m.className = '';
   const r = await post('/api/wifi/scan');
   list.innerHTML = '';
-  if (!r.ok) { m.textContent = r.error; m.className = 'err'; return; }
-  if (r.cached) m.textContent = 'Im Hotspot kann der Pi nicht gleichzeitig suchen: das ist die Liste von vor dem Hotspot. '
-    + '„Neu suchen“ schaltet den Hotspot dafür ca. 20 s aus, danach Seite neu laden. Fehlt dein Netz, Namen unten eintippen.';
-  if (!r.networks.length) list.textContent = 'keine WLANs gefunden';
+  if (!r.ok) { m.textContent = tr(r.error); m.className = 'err'; return; }
+  if (r.cached) m.textContent = tr('Im Hotspot kann der Pi nicht gleichzeitig suchen: das ist die Liste von vor dem Hotspot. '
+    + '„Neu suchen“ schaltet den Hotspot dafür ca. 20 s aus, danach Seite neu laden. Fehlt dein Netz, Namen unten eintippen.');
+  if (!r.networks.length) list.textContent = tr('keine WLANs gefunden');
   for (const n of r.networks) {
     const b = document.createElement('button');
-    b.innerHTML = `<span>${esc(n.ssid)}${n.known ? ' <small>gespeichert</small>' : ''}</span>`
-      + `<small>${n.signal == null ? 'nicht in der Liste' : (n.secure ? '🔒 ' : '') + n.signal + '%'}</small>`;
+    b.innerHTML = `<span>${esc(n.ssid)}${n.known ? ` <small>${tr('gespeichert')}</small>` : ''}</span>`
+      + `<small>${n.signal == null ? tr('nicht in der Liste') : (n.secure ? '🔒 ' : '') + n.signal + '%'}</small>`;
     b.onclick = () => { for (const x of list.children) x.classList.remove('sel'); b.classList.add('sel');
       $('#wifissid').value = n.ssid; $('#wifipw').value = '';
-      $('#wifipw').placeholder = n.known ? 'Passwort (leer = gespeichertes)' : n.secure ? 'Passwort' : 'offen, kein Passwort';
+      $('#wifipw').placeholder = tr(n.known ? 'Passwort (leer = gespeichertes)' : n.secure ? 'Passwort' : 'offen, kein Passwort');
       $('#wifipw').focus(); };
     list.appendChild(b);
   }
 }
 $('#wifigo').onclick = async () => {
   const ssid = $('#wifissid').value.trim(), password = $('#wifipw').value, m = $('#wifimsg');
-  if (!ssid) { m.textContent = 'Bitte ein WLAN wählen oder den Namen eintippen'; m.className = 'err'; return; }
-  if (password && password.length < 8) { m.textContent = 'WLAN-Passwörter haben mindestens 8 Zeichen'; m.className = 'err'; return; }
+  if (!ssid) { m.textContent = tr('Bitte ein WLAN wählen oder den Namen eintippen'); m.className = 'err'; return; }
+  if (password && password.length < 8) { m.textContent = tr('WLAN-Passwörter haben mindestens 8 Zeichen'); m.className = 'err'; return; }
   const r = await post('/api/wifi/connect', {ssid, password});
   m.className = r.ok ? '' : 'err';
-  m.textContent = r.ok ? `Verbinde mit ${ssid} ... Falls du über den Hotspot hier bist, reißt die Verbindung jetzt ab: `
-    + `Tablet ins WLAN „${ssid}“ und http://pynth.local öffnen.` : r.error;
+  m.textContent = r.ok ? tr('Verbinde mit {ssid} ... Falls du über den Hotspot hier bist, reißt die Verbindung jetzt ab: '
+    + 'Tablet ins WLAN „{ssid}“ und http://pynth.local öffnen.', {ssid}) : tr(r.error);
   $('#wifipw').value = '';
 };
-$('#wifihs').onclick = () => { if (confirm('Hotspot starten? Die aktuelle WLAN-Verbindung des Pi wird getrennt.')) post('/api/wifi/hotspot'); };
+$('#wifihs').onclick = () => { if (confirm(tr('Hotspot starten? Die aktuelle WLAN-Verbindung des Pi wird getrennt.'))) post('/api/wifi/hotspot'); };
 $('#wifiknown').onclick = async () => {
-  if (!confirm('Hotspot ausschalten und ein bekanntes WLAN suchen? Findet der Pi keins, ist der Hotspot nach ca. 1 Minute wieder da.')) return;
+  if (!confirm(tr('Hotspot ausschalten und ein bekanntes WLAN suchen? Findet der Pi keins, ist der Hotspot nach ca. 1 Minute wieder da.'))) return;
   await post('/api/wifi/known');
   const m = $('#wifimsg'); m.className = '';
-  m.textContent = 'Hotspot geht aus. Findet der Pi ein bekanntes WLAN, Tablet ins gleiche WLAN und http://pynth.local öffnen. '
-    + 'Sonst ist der Hotspot in ca. 1 Minute wieder da.';
+  m.textContent = tr('Hotspot geht aus. Findet der Pi ein bekanntes WLAN, Tablet ins gleiche WLAN und http://pynth.local öffnen. '
+    + 'Sonst ist der Hotspot in ca. 1 Minute wieder da.');
 };
 $('#wifirescan').onclick = async () => {
   await post('/api/wifi/rescan');
   const m = $('#wifimsg'); m.className = '';
-  m.textContent = 'Hotspot ist ca. 20 s aus. Danach verbindet sich das Tablet meist von selbst wieder, dann Seite neu laden.';
+  m.textContent = tr('Hotspot ist ca. 20 s aus. Danach verbindet sich das Tablet meist von selbst wieder, dann Seite neu laden.');
 };
 loadWifi();

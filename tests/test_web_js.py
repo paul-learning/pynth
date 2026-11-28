@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from pynth.params import PARAMS
-from pynth.web import UI_FILES
+from pynth.web import TEXTS_JS, UI_FILES
 
 ROOT = Path(__file__).resolve().parent.parent
 XS = [0.0, 0.001, 0.1, 0.25, 0.333, 0.5, 0.6667, 0.75, 0.9, 0.999, 1.0]
@@ -17,6 +17,8 @@ XS = [0.0, 0.001, 0.1, 0.25, 0.333, 0.5, 0.6667, 0.75, 0.9, 0.999, 1.0]
 def test_ui_files_match_index_and_disk():
     html = (ROOT / "web" / "index.html").read_text()
     linked = re.findall(r'(?:src|href)="(/(?:js/[\w]+\.js|app\.css))"', html)
+    assert linked[linked.index("/js/core.js") - 1] == TEXTS_JS   # Uebersetzungen vor dem Code
+    linked.remove(TEXTS_JS)
     assert linked == list(UI_FILES)                 # gleiche Liste, gleiche Reihenfolge
     on_disk = {"/" + str(p.relative_to(ROOT / "web")) for p in (ROOT / "web").rglob("*") if p.suffix in (".js", ".css")}
     assert on_disk == set(UI_FILES)

@@ -5,12 +5,12 @@
 const specLabel = s => { if (!s) return '–'; const [k, ch, n] = s.split(':');
   return ({cc: 'CC ', note: 'Note ', pc: 'PC '}[k] || k + ' ') + n + (ch === '*' ? '' : ` / K${ch}`); };
 function paramOptions(sel, current) {
-  sel.innerHTML = '<option value="">(frei)</option>';
+  sel.innerHTML = `<option value="">${tr('(frei)')}</option>`;
   let grp = null, og = null;
   for (const p of Object.values(schema)) {
     if (p.group !== grp) { grp = p.group; og = document.createElement('optgroup');
       og.label = (window.groupLabels || {})[grp] || grp; sel.appendChild(og); }
-    const o = document.createElement('option'); o.value = p.id; o.textContent = p.label; og.appendChild(o);
+    const o = document.createElement('option'); o.value = p.id; o.textContent = tr(p.label); og.appendChild(o);
   }
   sel.value = current || '';
 }
@@ -37,8 +37,8 @@ function buildCtrl() {
     const d = document.createElement('div'); d.className = 'knob';
     const picked = ctrl.picked[i];
     d.innerHTML = `<div class="top"><span>Knob ${i + 1} <small>${specLabel(ctrl.knobs[i])}</small></span>`
-      + (pid && ctrl.takeover === 'pickup' ? `<span class="pick ${picked ? 'ok' : 'no'}" title="${picked ? 'Knob hat den Wert abgeholt'
-          : 'Soft-Takeover: Knob über den aktuellen Wert drehen, dann greift er'}">${picked ? '● greift' : '○ abholen'}</span>` : '')
+      + (pid && ctrl.takeover === 'pickup' ? `<span class="pick ${picked ? 'ok' : 'no'}" title="${tr(picked ? 'Knob hat den Wert abgeholt'
+          : 'Soft-Takeover: Knob über den aktuellen Wert drehen, dann greift er')}">${tr(picked ? '● greift' : '○ abholen')}</span>` : '')
       + `</div><select></select><div class="kv"></div>`;
     const sel = d.querySelector('select'); paramOptions(sel, pid);
     sel.onchange = () => post('/api/ctrl/assign', {bank: ctrl.bank, knob: i, id: sel.value || null});
@@ -58,17 +58,17 @@ function buildCtrl() {
       el.appendChild(b); }); };
   slots($('#knobslots'), 'knob', ctrl.knobs); slots($('#padslots'), 'pad', ctrl.pads);
   { const el = $('#nextslot'), armed = ctrl.learn && ctrl.learn[0] === 'next', nb = ctrl.next_bank || [];
-    el.innerHTML = '<span title="Jeder Druck schaltet zur nächsten Bank (1→2→3→4→1). Für Pads, die alle dasselbe senden.">Weiter-Taste:</span>';
+    el.innerHTML = `<span title="${tr('Jeder Druck schaltet zur nächsten Bank (1→2→3→4→1). Für Pads, die alle dasselbe senden.')}">${tr('Weiter-Taste:')}</span>`;
     const b = document.createElement('button');
     b.className = 'slot' + (armed ? ' armed' : '') + (nb.length ? '' : ' unset');
     b.textContent = nb.length ? nb.map(specLabel).join(' / ') : '–';
-    b.title = 'Klicken und Taste/Pad drücken zum Anlernen, Rechtsklick = aus';
+    b.title = tr('Klicken und Taste/Pad drücken zum Anlernen, Rechtsklick = aus');
     b.onclick = () => post('/api/ctrl/learn', armed ? {slot: null} : {slot: 'next'});
     b.oncontextmenu = e => { e.preventDefault(); post('/api/ctrl/clear', {slot: 'next', index: 0}); };
     el.appendChild(b); }
   const l = ctrl.learn;
-  $('#learnhint').textContent = l && l[0] === 'transport' ? '' : l ? (l[0] === 'knob' ? `Jetzt Knob ${l[1] + 1} drehen ...` : l[0] === 'next' ? 'Jetzt die Weiter-Taste drücken ...' : `Jetzt Pad ${l[1] + 1} drücken ...`) : '';
-  $('#wizard').textContent = l ? 'Abbrechen' : 'Einrichten';
+  $('#learnhint').textContent = l && l[0] === 'transport' ? '' : l ? (l[0] === 'knob' ? tr('Jetzt Knob {n} drehen ...', {n: l[1] + 1}) : l[0] === 'next' ? tr('Jetzt die Weiter-Taste drücken ...') : tr('Jetzt Pad {n} drücken ...', {n: l[1] + 1})) : '';
+  $('#wizard').textContent = tr(l ? 'Abbrechen' : 'Einrichten');
   $('#wizard').onclick = () => post('/api/ctrl/learn', l ? {slot: null} : {slot: 'knob', index: 0, wizard: true});
   if (l && l[0] !== 'transport') $('#setup').open = true;
   paramOptions($('#modwheel'), ctrl.modwheel.param);
