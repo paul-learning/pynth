@@ -78,7 +78,10 @@ class MidiManager:
             log.warning("Kann %s nicht schreiben: %s", self.map_file, e)
 
     def learn(self, pid: str | None):
+        """Direkt-Belegung anlernen (pid None = abbrechen). Bricht ein Controller-Learn ab."""
         with self._lock:
+            if pid and self.controller:
+                self.controller.learn(None)
             self.learn_target = pid if pid in self.params.params else None
             self._announce()
 
@@ -129,6 +132,24 @@ class MidiManager:
             self._last_shown = now
             self.params.bus.publish(events.MIDILAST, text)
 
+    def _learn(self, key: str) -> bool:
+        """CC key ("1:74") fuer learn_target anlernen. True = als Bank-Knob gelernt (Wert nicht setzen)."""
+        pid, ctl = self.learn_target, self.controller
+        self.mapping = {k: v for k, v in self.mapping.items() if v != pid}
+        in_bank = False
+        if ctl:
+            in_bank, hint, hold = ctl.learn_direct(f"cc:{key}", pid)
+            self._show(hint, hold=hold)
+        if in_bank:
+            self.mapping.pop(key, None)
+        else:
+            self.mapping[key] = pid
+            log.info("MIDI-Learn: %s -> %s", key, pid)
+        self.learn_target = None
+        self._save_map()
+        self._announce()
+        return in_bank
+
     # ----------------------------- Eingang -----------------------------
     def _on_message(self, msg, port: str = ""):
         with self._lock:
@@ -150,10 +171,9 @@ class MidiManager:
                     self._show(f"Note {msg.note} (Kanal {ch}) Velocity {msg.velocity}")
                 learning = ctl and ctl.learn_slot is not None
                 if ctl and on and ctl.handle_note(ch, msg.note, msg.velocity):
-                    role = None if learning else ctl.role_of("note", ch, msg.note)
-                    if role:                    # sichtbar machen, warum die Taste nicht spielt
-                        self._show(f"Note {msg.note} (Kanal {ch}) ist als {role} belegt und spielt "
-                                   "nicht. Lösen: in der Web-UI Rechtsklick auf das Feld.", hold=4)
+                    hint = ctl.note_hint(ch, msg.note, learning)
+                    if hint:                    # sichtbar machen, warum die Taste nicht spielt
+                        self._show(hint, hold=4)
                     return
                 if ctl and not on and ctl.handle_note_off(ch, msg.note):
                     return
@@ -178,32 +198,8 @@ class MidiManager:
                 self._show(f"CC {msg.control} (Kanal {msg.channel + 1}) = {msg.value}")
                 if not self.learn_target and ctl and ctl.handle_cc(msg.channel + 1, msg.control, msg.value):
                     return
-                if self.learn_target:
-                    pid = self.learn_target
-                    knob = ctl.knob_index(f"cc:{key}") if ctl else None
-                    self.mapping = {k: v for k, v in self.mapping.items() if v != pid}
-                    if knob is not None:
-                        # Bank-Knob gedreht -> Regler in die aktive Bank legen (nicht global)
-                        self.mapping.pop(key, None)
-                        ctl.assign(ctl.bank, knob, pid)
-                        log.info("MIDI-Learn: Bank %d Knob %d -> %s", ctl.bank + 1, knob + 1, pid)
-                        self._show(f"Gelernt: {self.params.params[pid].label} -> Knob {knob + 1} "
-                                   f"in Bank {ctl.bank + 1}", hold=3)
-                    else:
-                        self.mapping[key] = pid
-                        if ctl:
-                            ctl.forget_input(f"cc:{key}")      # Knopf ist jetzt direkt belegt
-                        log.info("MIDI-Learn: %s -> %s", key, pid)
-                        if ctl:                         # deutlich sagen, dass das KEIN Bank-Knob ist
-                            self._show(f"CC {msg.control} ist kein Bank-Knob -> "
-                                       f"{self.params.params[pid].label} gilt in ALLEN Bänken. "
-                                       "Falls das ein Bank-Knob sein soll: Knobs unter "
-                                       "'Controller einrichten' neu anlernen.", hold=6)
-                    self.learn_target = None
-                    self._save_map()
-                    self._announce()
-                    if knob is not None:
-                        return
+                if self.learn_target and self._learn(key):
+                    return
                 if key in self.mapping:
                     self.params.set_norm(self.mapping[key], msg.value / 127.0, source="midi")
                 elif msg.control == 64:

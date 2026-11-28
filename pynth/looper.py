@@ -37,6 +37,7 @@ from __future__ import annotations
 import bisect
 import math
 
+COMMANDS = ("record", "stop", "play", "clear")   # Befehle von aussen (Web-UI, Tasten)
 BEATS_PER_BAR = 4
 MAX_BARS = 32
 COUNT_IN_EARLY = 0.25     # Schlaege: so knapp vor der Eins gespielt zaehlt als "auf der Eins"

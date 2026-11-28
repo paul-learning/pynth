@@ -54,6 +54,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import events
+from .looper import COMMANDS as LOOPER_COMMANDS
 from .params import GROUP_LABELS
 
 log = logging.getLogger("pynth.web")
@@ -203,14 +204,8 @@ def make_handler(app: App):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            elif self.path == "/api/state":
-                self._json(app.state())
-            elif self.path == "/api/wifi":
-                self._json(app.wifi.status())
-            elif self.path == "/api/diag":
-                self._json({**app.diag.snap, "text": app.diag.text()})
-            elif self.path == "/api/system":
-                self._json(app.system.status())
+            elif self.path in GET:
+                self._json(GET[self.path](app))
             elif self.path == "/api/events":
                 self._sse()
             else:
@@ -246,99 +241,117 @@ def make_handler(app: App):
                 data = json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
                 return self._json({"error": "bad json"}, 400)
-            p, path = app.params, self.path
+            route = POST.get(self.path)
+            if route is None:
+                return self._json({"error": "not found"}, 404)
             try:
-                if path == "/api/param":
-                    if "norm" in data:
-                        ok = p.set_norm(data["id"], data["norm"], source="web")
-                    else:
-                        ok = p.set(data["id"], data["value"], source="web")
-                    return self._json({"ok": ok}, 200 if ok else 404)
-                if path == "/api/note":
-                    if data.get("on", True):
-                        app.engine.note_on(int(data["note"]), int(data.get("velocity", 100)))
-                    else:
-                        app.engine.note_off(int(data["note"]))
-                    return self._json({"ok": True})
-                if path == "/api/preset/load":
-                    p.load_flat(app.presets.load(data["name"]), data["name"])
-                    return self._json({"ok": True})
-                if path == "/api/preset/save":
-                    name = str(data["name"]).strip()[:60] or "Unbenannt"
-                    app.presets.save(name, p.values)
-                    p.preset_name = name
-                    p.bus.publish(events.PRESETS, {"presets": app.presets.list(), "preset": name})
-                    return self._json({"ok": True})
-                if path == "/api/preset/delete":
-                    ok = app.presets.delete(data["name"])
-                    p.bus.publish(events.PRESETS, {"presets": app.presets.list(), "preset": p.preset_name})
-                    return self._json({"ok": ok})
-                if path == "/api/midi/learn" and app.midi:
-                    if app.controller and data.get("id"):
-                        app.controller.learn(None)
-                    app.midi.learn(data.get("id"))
-                    return self._json({"ok": True})
-                if path == "/api/midi/unmap" and app.midi:
-                    app.midi.unmap(data["id"])
-                    return self._json({"ok": True})
-                c = app.controller
-                if path == "/api/ctrl/bank" and c:
-                    c.set_bank(int(data["bank"]))
-                    return self._json({"ok": True})
-                if path == "/api/ctrl/learn" and c:
-                    if app.midi:
-                        app.midi.learn(None)
-                    c.learn(data.get("slot"), int(data.get("index", 0)), bool(data.get("wizard")))
-                    return self._json({"ok": True})
-                if path == "/api/ctrl/clear" and c:
-                    c.clear(data["slot"], int(data["index"]))
-                    return self._json({"ok": True})
-                if path == "/api/ctrl/assign" and c:
-                    c.assign(int(data["bank"]), int(data["knob"]), data.get("id") or None)
-                    return self._json({"ok": True})
-                if path == "/api/ctrl/bankname" and c:
-                    c.set_bank_name(int(data["bank"]), str(data.get("name") or ""))
-                    return self._json({"ok": True})
-                if path == "/api/ctrl/modwheel" and c:
-                    c.set_modwheel(data.get("id") or None)
-                    return self._json({"ok": True})
-                if path == "/api/ctrl/takeover" and c:
-                    c.set_takeover(str(data.get("mode")))
-                    return self._json({"ok": True})
-                if path == "/api/wifi/scan":
-                    return self._json(app.wifi.scan())
-                if path == "/api/wifi/connect":
-                    ok = app.wifi.connect(data["ssid"], data.get("password", ""))
-                    return self._json({"ok": ok, "error": None if ok else "WLAN ist gerade beschaeftigt"})
-                if path == "/api/wifi/hotspot":
-                    return self._json({"ok": app.wifi.hotspot()})
-                if path == "/api/wifi/known":
-                    return self._json({"ok": app.wifi.known()})
-                if path == "/api/wifi/rescan":
-                    return self._json({"ok": app.wifi.rescan()})
-                if path in ("/api/system/poweroff", "/api/system/reboot"):
-                    return self._json(app.system.power(path.rsplit("/", 1)[1]))
-                if path == "/api/system/update":
-                    return self._json(app.system.update(data.get("pin")))
-                if path == "/api/looper":
-                    cmd = str(data.get("cmd"))
-                    if cmd not in ("record", "stop", "play", "clear"):
-                        return self._json({"error": "cmd"}, 400)
-                    app.engine.looper_cmd(cmd, source="web")
-                    return self._json({"ok": True})
-                if path == "/api/range":
-                    ok = p.set_range(data["id"], data["min"], data["max"])
-                    return self._json({"ok": ok, "param": p.schema_of(data["id"])}, 200 if ok else 400)
-                if path == "/api/panic":
-                    app.engine.panic()
-                    return self._json({"ok": True})
+                res = route(app, data)
+                return self._json(*res) if isinstance(res, tuple) else self._json(res)
             except KeyError as e:
                 return self._json({"error": f"unbekannt: {e}"}, 404)
             except ValueError as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
-            return self._json({"error": "not found"}, 404)
 
     return Handler
+
+
+# ------------------------------- Routen ------------------------------------
+GET = {
+    "/api/state": lambda a: a.state(),
+    "/api/wifi": lambda a: a.wifi.status(),
+    "/api/diag": lambda a: {**a.diag.snap, "text": a.diag.text()},
+    "/api/system": lambda a: a.system.status(),
+}
+
+
+# Jeder Handler bekommt (app, data) und liefert die JSON-Antwort oder (antwort, status).
+# Nur Aufrufe, keine Feature-Regeln (die stehen in den Modulen). KeyError -> 404, ValueError -> 400.
+OK = {"ok": True}
+
+
+def _need(obj):
+    """Controller/MIDI fehlen (z.B. --no-midi): Route wie unbekannt behandeln."""
+    if obj is None:
+        raise KeyError("nicht verfuegbar")
+    return obj
+
+
+def _param(app, d):
+    ok = (app.params.set_norm(d["id"], d["norm"], source="web") if "norm" in d
+          else app.params.set(d["id"], d["value"], source="web"))
+    return {"ok": ok}, 200 if ok else 404
+
+
+def _note(app, d):
+    if d.get("on", True):
+        app.engine.note_on(int(d["note"]), int(d.get("velocity", 100)))
+    else:
+        app.engine.note_off(int(d["note"]))
+    return OK
+
+
+def _ctrl_learn(app, d):
+    if app.midi:
+        app.midi.learn(None)                  # nur ein Learn gleichzeitig
+    _need(app.controller).learn(d.get("slot"), int(d.get("index", 0)), bool(d.get("wizard")))
+    return OK
+
+
+def _looper(app, d):
+    cmd = str(d.get("cmd"))
+    if cmd not in LOOPER_COMMANDS:
+        return {"error": "cmd"}, 400
+    app.engine.looper_cmd(cmd, source="web")
+    return OK
+
+
+def _range(app, d):
+    ok = app.params.set_range(d["id"], d["min"], d["max"])
+    return {"ok": ok, "param": app.params.schema_of(d["id"])}, 200 if ok else 400
+
+
+def _wifi_connect(app, d):
+    ok = app.wifi.connect(d["ssid"], d.get("password", ""))
+    return {"ok": ok, "error": None if ok else "WLAN ist gerade beschaeftigt"}
+
+
+def _do(fn):
+    """Handler fuer Aufrufe ohne Rueckgabe: fn(app, data), Antwort {"ok": true}."""
+    def handler(app, d):
+        fn(app, d)
+        return OK
+    return handler
+
+
+POST = {
+    "/api/param": _param,
+    "/api/note": _note,
+    "/api/panic": _do(lambda a, d: a.engine.panic()),
+    "/api/looper": _looper,
+    "/api/range": _range,
+    "/api/preset/load": _do(lambda a, d: a.params.load_flat(a.presets.load(d["name"]), d["name"])),
+    "/api/preset/save": _do(lambda a, d: a.presets.save_current(a.params, d["name"])),
+    "/api/preset/delete": lambda a, d: {"ok": a.presets.remove(a.params, d["name"])},
+    "/api/midi/learn": _do(lambda a, d: _need(a.midi).learn(d.get("id"))),
+    "/api/midi/unmap": _do(lambda a, d: _need(a.midi).unmap(d["id"])),
+    "/api/ctrl/bank": _do(lambda a, d: _need(a.controller).set_bank(int(d["bank"]))),
+    "/api/ctrl/learn": _ctrl_learn,
+    "/api/ctrl/clear": _do(lambda a, d: _need(a.controller).clear(d["slot"], int(d["index"]))),
+    "/api/ctrl/assign": _do(lambda a, d: _need(a.controller).assign(int(d["bank"]), int(d["knob"]),
+                                                                    d.get("id") or None)),
+    "/api/ctrl/bankname": _do(lambda a, d: _need(a.controller).set_bank_name(int(d["bank"]),
+                                                                             str(d.get("name") or ""))),
+    "/api/ctrl/modwheel": _do(lambda a, d: _need(a.controller).set_modwheel(d.get("id") or None)),
+    "/api/ctrl/takeover": _do(lambda a, d: _need(a.controller).set_takeover(str(d.get("mode")))),
+    "/api/wifi/scan": lambda a, d: a.wifi.scan(),
+    "/api/wifi/connect": _wifi_connect,
+    "/api/wifi/hotspot": lambda a, d: {"ok": a.wifi.hotspot()},
+    "/api/wifi/known": lambda a, d: {"ok": a.wifi.known()},
+    "/api/wifi/rescan": lambda a, d: {"ok": a.wifi.rescan()},
+    "/api/system/poweroff": lambda a, d: a.system.power("poweroff"),
+    "/api/system/reboot": lambda a, d: a.system.power("reboot"),
+    "/api/system/update": lambda a, d: a.system.update(d.get("pin")),
+}
 
 
 def serve(app: App, host: str, port: int) -> ThreadingHTTPServer:
