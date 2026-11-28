@@ -17,8 +17,10 @@ function fromNorm(p, x) {
 function toNorm(p, v) {
   return p.curve === 'exp' ? Math.log(v / p.min) / Math.log(p.max / p.min) : (v - p.min) / (p.max - p.min);
 }
+// Anzeige einer Auswahl: Text vom Server (Param.labels), gespeichert wird sprachneutral (#75)
+function label(p, c) { const i = p.choices.indexOf(c); return (p.labels && p.labels[i]) || c; }
 function fmt(p, v) {
-  if (p.choices.length) return v;
+  if (p.choices.length) return label(p, v);
   let s = Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(p.step ? 0 : 2);
   if (p.unit === 'Hz' && v >= 1000) return (v / 1000).toFixed(v >= 10000 ? 1 : 2) + ' kHz';
   return s + (p.unit ? ' ' + p.unit : '');
@@ -64,7 +66,7 @@ function build(state) {
     if (p.choices.length) {
       const seg = document.createElement('div'); seg.className = 'seg';
       for (const c of p.choices) {
-        const b = document.createElement('button'); b.textContent = c; b.dataset.v = c;
+        const b = document.createElement('button'); b.textContent = label(p, c); b.dataset.v = c;
         b.onclick = () => { values[p.id] = c; refresh(p.id); sendParam(p.id, c); };
         seg.appendChild(b);
       }

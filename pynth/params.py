@@ -30,6 +30,7 @@ class Param:
     choices: tuple = field(default_factory=tuple)
     preset: bool = True         # False = nicht Teil des Klangs (Preset laden laesst den Wert stehen)
     limits: tuple = ()          # (lo, hi): Bereich min..max ist in der Web-UI einstellbar, in diesen Grenzen
+    labels: tuple = ()          # Anzeige je Auswahl (gleiche Reihenfolge wie choices); leer = Wert zeigen
 
     @property
     def is_choice(self) -> bool:
@@ -39,6 +40,8 @@ class Param:
         if self.is_choice:
             if isinstance(value, (int, float)):
                 return self.choices[max(0, min(int(value), len(self.choices) - 1))]
+            if isinstance(value, str):
+                value = RENAMED_VALUES.get(value, value)    # alte deutsche Werte (aus/an)
             return value if value in self.choices else self.default
         v = max(self.min, min(self.max, float(value)))
         if self.step:
@@ -98,7 +101,8 @@ PARAMS: list[Param] = [
     Param("filter.env_amount", "Env Amount", "filter", -1, 1, 0.0),
 
     Param("lfo.wave", "Wellenform", "lfo", default="sine", choices=("sine", "triangle", "square", "saw")),
-    Param("lfo.target", "Ziel", "lfo", default="filter", choices=("off", "filter", "pitch", "volume")),
+    Param("lfo.target", "Ziel", "lfo", default="filter", choices=("off", "filter", "pitch", "volume"),
+          labels=("aus", "Filter", "Tonhöhe", "Lautstärke")),
     Param("lfo.rate", "Rate", "lfo", 0.05, 20, 2.0, curve="exp", unit="Hz"),
     Param("lfo.depth", "Tiefe", "lfo", 0, 1, 0.0),
 
@@ -116,9 +120,10 @@ PARAMS: list[Param] = [
           limits=(30, 300)),
     Param("looper.bars", "Takte", "looper", 1, 32, 4, step=1, preset=False),
     # Stufenregler: links = aus, dann Viertel, Achtel, Sechzehntel
-    Param("looper.quantize", "Quantisierung", "looper", default="aus",
-          choices=("aus", "1/4", "1/8", "1/16"), preset=False),
-    Param("looper.click", "Click", "looper", default="aus", choices=("aus", "an"), preset=False),
+    Param("looper.quantize", "Quantisierung", "looper", default="off",
+          choices=("off", "1/4", "1/8", "1/16"), labels=("aus", "1/4", "1/8", "1/16"), preset=False),
+    Param("looper.click", "Click", "looper", default="off", choices=("off", "on"), labels=("aus", "an"),
+          preset=False),
     Param("looper.click_level", "Click Lautst.", "looper", 0, 1, 0.5, preset=False),
 ]
 
@@ -128,6 +133,9 @@ RENAMED = {"osc1.level": "mix.osc1", "osc2.level": "mix.osc2", "noise.level": "m
 # Entfallene Parameter: werden beim Laden still ignoriert (fx.delay_feedback ist in fx.delay
 # aufgegangen, looper.speed wurde looper.bpm)
 DROPPED = {"fx.delay_feedback", "looper.speed"}
+# Umbenannte Auswahlwerte: gespeichert wird sprachneutral, die Anzeige kommt aus Param.labels (#75).
+# Gilt ueberall, wo ein Wert gesetzt wird (Presets, state.json, Web-API).
+RENAMED_VALUES = {"aus": "off", "an": "on"}
 # Nur fuer Knob-/CC-Belegungen (controller.json, midi_map.json): der Tempo-Knob bleibt Tempo-Knob.
 # Werte werden nicht uebernommen (x-fach ist etwas anderes als BPM).
 RENAMED_CONTROLS = {**RENAMED, "looper.speed": "looper.bpm"}
