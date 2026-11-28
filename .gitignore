@@ -19,3 +19,4 @@ backups/
 
 # uebersetzter C-Kern
 pynth/_build/
+.pytest_cache/

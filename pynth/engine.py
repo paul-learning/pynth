@@ -109,7 +109,7 @@ def _gated_env(t: np.ndarray, start: float, a: float, d: float, s: float,
 
 
 class Engine:
-    def __init__(self, params: ParamStore, samplerate: int = 44100):
+    def __init__(self, params: ParamStore, samplerate: int = 44100, seed: int | None = None):
         self.params = params
         self.sr = samplerate
         self.voices = [Voice(i) for i in range(MAX_VOICES)]
@@ -128,7 +128,7 @@ class Engine:
         self.env_amount_now = 0.0
         self.delay = dsp.FeedbackLine(int(1.6 * samplerate))
         self.reverb = dsp.Reverb(samplerate)
-        self.rng = np.random.default_rng()
+        self.rng = np.random.default_rng(seed)    # seed: nur fuer Tests (reproduzierbarer Klang)
         # Analog: Streuung (fest) und Drift (wandert) pro Stimme und Oszillator, in Einheiten
         self.spread = self.rng.standard_normal((MAX_VOICES, 2))
         self.drift = self.rng.standard_normal((MAX_VOICES, 2))

@@ -409,9 +409,25 @@ pynth/wifi.py     WLAN-Status, Scan, Verbinden (für die Web-UI)
 deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richtet alles ein
 pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
 pynth/datadir.py  Ordner für Nutzerdaten (~/pynth-data), einmaliger Umzug aus dem Repo
+tests/            pytest: Looper, Controller, Presets, Speichern, Web-Schutz, Golden-Render
 web/index.html    Web-UI
 presets/*.json    6 Start-Presets
 ```
+
+## Tests
+
+```bash
+pip install numpy pytest
+python -m pytest -q
+```
+
+Läuft ohne Soundkarte und MIDI, auch auf GitHub bei jedem PR (`.github/workflows/tests.yml`).
+Abgedeckt: Looper-Szenarien (Aufnahme, Overdub, Quantisierung, Takte, Pedal, keine hängenden
+Noten), Controller-Learn und Soft-Takeover, Presets und alte Formate, stromausfallsicheres
+Speichern, Umzug der Nutzerdaten, Schutz der Web-API, und ein **Golden-Render**: ein fester
+Demo-Klang, dessen Lautheitsverlauf sich nicht ändern darf. Klang absichtlich geändert:
+`PYNTH_UPDATE_GOLDEN=1 python -m pytest tests/test_engine.py` und die neue
+`tests/golden_render.json` mit committen.
 
 ## Ideen für später
 

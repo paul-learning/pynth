@@ -1,0 +1,24 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"      # wie Raspberry Pi OS (Bookworm)
+      - name: Abhaengigkeiten
+        run: pip install numpy pytest
+      - name: C-Kern uebersetzen
+        run: python -c "from pynth import fast; assert fast.lib is not None, 'C-Kern nicht uebersetzt'"
+      - name: Tests
+        run: python -m pytest -q
