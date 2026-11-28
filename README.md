@@ -393,6 +393,19 @@ Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
   (antippen schaltet um). Hochkant stehen die Einstellungen in einer Zeile darunter.
 * Panic stoppt auch die Wiedergabe. Die Schleife wird nicht gespeichert (weg nach Neustart).
 
+## Stimmen und Arpeggiator
+
+* **Stimmen** (Detail-Ansicht): Modus poly (8 Stimmen) oder mono (eine Stimme, die zuletzt
+  gedrückte Taste gewinnt, Loslassen springt zur noch gehaltenen zurück). Legato (nur mono):
+  gebundene Noten schlagen die Hüllkurve nicht neu an. Glide 0–1 s: die Tonhöhe gleitet von der
+  zuletzt gespielten Note, auch polyphon.
+* **Arpeggiator** (Detail-Ansicht, an/aus auch im Looper-Streifen der Live-Ansicht): gehaltene
+  Tasten laufen als Muster hoch / runter / hoch-runter / Zufall über 1–3 Oktaven, Teilung 1/4,
+  1/8, 1/16 oder 1/8 triolisch, Gate 50 %. Tempo ist der BPM-Regler des Loopers; läuft der
+  Looper, liegen die Schritte auf seinem Raster. Hold: das Muster läuft nach dem Loslassen
+  weiter, der nächste Akkord ersetzt es. Der Looper nimmt die Arp-Noten auf (was man hört).
+  Alle Regler per „L“ auf einen Knob legbar, Arp an/aus auch auf eine Taste, die CC sendet.
+
 ## Dateien
 
 ```
@@ -405,6 +418,7 @@ pynth/voices.py   Stimmen: Zuteilung, Hüllkurve, Analog-Drift, C-Kern-Aufruf
 pynth/fx.py       Wärme, Lautstärke, Delay, Hall, Metronom
 pynth/midi.py     MIDI-Eingang, Hotplug, CC-Mapping, Learn
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten
+pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)
 pynth/web.py      HTTP-API + SSE
 pynth/leds.py     Status-LED (startet / spielbereit / Fehler)

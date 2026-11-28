@@ -121,6 +121,17 @@ PARAMS: list[Param] = [
     # Analog-Charakter: Drift/Streuung, freie Oszillatoren, RC-Attack, Waerme. 0 = rein digital
     Param("fx.analog", "Analog", "fx", 0, 1, 0.5),
 
+    # Arpeggiator (arp.py): Tempo = looper.bpm, laeuft der Looper, synchron zu dessen Raster.
+    # Spielhilfe wie der Looper, nicht Teil des Klangs. an/aus per "L" auf eine Taste legbar.
+    Param("arp.on", "Arp", "arp", default="off", choices=("off", "on"), labels=("aus", "an"), preset=False),
+    Param("arp.mode", "Muster", "arp", default="up", choices=("up", "down", "updown", "random"),
+          labels=("hoch", "runter", "hoch-runter", "Zufall"), preset=False),
+    Param("arp.rate", "Teilung", "arp", default="1/8", choices=("1/4", "1/8", "1/16", "1/8T"),
+          labels=("1/4", "1/8", "1/16", "1/8 T"), preset=False),
+    Param("arp.octaves", "Oktaven", "arp", 1, 3, 1, step=1, preset=False),
+    # Hold: Muster laeuft nach dem Loslassen weiter, neuer Akkord ersetzt den alten
+    Param("arp.hold", "Hold", "arp", default="off", choices=("off", "on"), labels=("aus", "an"), preset=False),
+
     # Looper (nicht Teil des Klangs: Preset laden laesst die Werte stehen)
     # BPM: Bereich in der Web-UI einstellbar (z.B. 60-180 fuer feine Schritte am Knob)
     Param("looper.bpm", "BPM", "looper", 60, 180, 120, step=1, unit="BPM", preset=False,
@@ -163,7 +174,7 @@ def delay_from_mix(mix: float) -> float:
 GROUP_LABELS = {
     "osc1": "Oszillator 1", "osc2": "Oszillator 2", "noise": "Noise", "voice": "Stimmen",
     "mix": "Mix",
-    "env": "Hüllkurve (ADSR)", "filter": "Ladder-Filter", "lfo": "LFO", "fx": "Effekte",
+    "env": "Hüllkurve (ADSR)", "filter": "Ladder-Filter", "lfo": "LFO", "fx": "Effekte", "arp": "Arpeggiator",
     "looper": "Looper",
 }
 

@@ -2,7 +2,8 @@
 
 Ablauf pro Audio-Block (z.B. 512 Samples). Hier steht nur der Ablauf; Stimmen in
 voices.py, Effekte in fx.py:
-  1. Note-/Bend-Events aus der Queue abarbeiten (thread-sicher)
+  1. Note-/Bend-Events aus der Queue abarbeiten (thread-sicher); ist der Arpeggiator an
+     (arp.py), gehen die Tasten an ihn, er liefert die Noten samplegenau im Tempo
   2. LFO fuer den ganzen Block berechnen
   3. Jede aktive Stimme: 2 Oszillatoren (+ Rauschen) * ADSR * Velocity
      (Poly/Mono, Legato und Glide: voices.py)
@@ -29,8 +30,9 @@ import time
 import numpy as np
 
 from . import dsp, fast, fx
+from .arp import Arp
 from .dsp import lfilter
-from .looper import Looper
+from .looper import RUNNING, Looper
 from .params import ParamStore
 from .voices import Voices
 
@@ -73,6 +75,7 @@ class Engine:
         self._ramp_cache: dict[int, np.ndarray] = {}
         self.looper = Looper(samplerate)       # looper.notify setzt app.py
         self.metronome = fx.Metronome(samplerate)
+        self.arp = Arp(samplerate, seed)
         self.stats = {"load": 0.0, "voices": 0, "peak": 0.0, "blocks": 0, "underruns": 0,
                       "load_max": 0.0}
 
@@ -116,6 +119,10 @@ class Engine:
                 if self.looper.command(note):
                     self.voices.release_looper(p)
                 continue
+            if kind in ("on", "off"):
+                self.arp.key(kind, note, val)       # merkt sich die Tasten auch, wenn er aus ist
+                if self.arp.on:
+                    continue                        # Arp spielt (tick), der Looper nimmt dessen Noten auf
             if kind in ("on", "off", "pedal"):
                 self.looper.capture(kind, note, val)
             self._apply(kind, note, val, p)
@@ -132,6 +139,7 @@ class Engine:
             self.voices.set_pedal(val, p)
         elif kind == "panic":
             self.voices.panic()
+            self.arp.panic()
             self.looper.command("stop")
 
     # ------------------------------- Rendering ------------------------------
@@ -151,21 +159,29 @@ class Engine:
     def render(self, n: int) -> np.ndarray:
         t0 = time.perf_counter()
         p = dict(self.params.values)        # Schnappschuss: Werte aendern sich nicht mitten im Block
+        for kind, note, vel in self.arp.update(p):     # Arp an/aus: direkt gespielte Tasten umschalten
+            self.looper.capture(kind, note, vel)
+            self._apply(kind, note, vel, p)
         self._handle_events(p)
+        bpm = p.get("looper.bpm", 120.0)
+        arp_ev = self.arp.tick(n, p, self.looper.pos if self.looper.state in RUNNING else None)
+        for off, kind, note, vel in arp_ev:             # Looper nimmt die Arp-Noten auf (wie live)
+            self.looper.capture(kind, note, vel, at=off * bpm / 60.0 / self.sr)
         click_on = p.get("looper.click") == "on"
-        loop_ev, clicks = self.looper.tick(n, p.get("looper.bpm", 120.0), p.get("looper.bars", 4),
+        loop_ev, clicks = self.looper.tick(n, bpm, p.get("looper.bars", 4),
                                            p.get("looper.quantize", "off"), click_on)
-        if not loop_ev:
+        if not loop_ev and not arp_ev:
             out = self._render(n, p)
         else:
-            # Schleifen-Noten sample-genau (auf SPLIT_GRID gerundet): Block an den Noten teilen
-            q = [((off // SPLIT_GRID) * SPLIT_GRID, kind, note, vel) for off, kind, note, vel in loop_ev]
+            # Schleifen- und Arp-Noten sample-genau (auf SPLIT_GRID gerundet): Block an den Noten teilen
+            q = [((off // SPLIT_GRID) * SPLIT_GRID, kind, note, vel, src)
+                 for src, ev in ((0, arp_ev), (1, loop_ev)) for off, kind, note, vel in ev]
             bounds = sorted({0, n} | {a for a, *_ in q})
             parts = []
             for a, b in zip(bounds, bounds[1:]):
-                for at, kind, note, vel in q:
+                for at, kind, note, vel, src in q:
                     if at == a:
-                        self._apply(kind, note, vel, p, src=1)
+                        self._apply(kind, note, vel, p, src=src)
                 parts.append(self._render(b - a, p))
             out = np.concatenate(parts)
         if self.metronome.busy(clicks):
