@@ -12,6 +12,10 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 - Neue oder umbenannte Parameter: `params.py` (+ `RENAMED`/`DROPPED`).
 - Konstanten in `_kernel.c` und Python muessen gleich sein.
 - Neues Verhalten bekommt einen Test (sobald `tests/` existiert, ARCH-R1-1).
+- Neue Features verdrahten nur an einer Stelle (Ziel `app.py`, #71); kein Feature-Code in `__main__`, `midi.py`, `web.py` ausser einem Aufruf.
+- Regeln stehen auf dem Server: der Browser bekommt Grenzen, Texte und abgeleitete Werte, statt sie selbst zu kennen (#74).
+- Gespeicherte Werte sind sprachneutral (`off`/`on`), die Anzeige uebersetzt (#75).
+- Refactoring-Plan und Zielstruktur: `docs/reviews/2026-11-28-r1-architecture.md`, Abschnitt Wartbarkeit (#76).
 
 ## Review-Prozess
 Siehe `docs/reviews/README.md` und `.claude/agents/`. Pro PR `code-reviewer`; bei `web.py`, `system.py`, `wifi.py`, `deploy/`, Rechten zusaetzlich `security-reviewer`. Feature-Pause nach ~10 bis 15 Feature-PRs: `architecture-reviewer` + `security-reviewer` ueber alles.
