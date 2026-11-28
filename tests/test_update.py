@@ -143,3 +143,25 @@ def test_notify_ready(tmp_path, monkeypatch):
 
 def test_guard_constants_match():
     assert (guard_mod.PENDING, guard_mod.RESULT) == (system.PENDING, system.RESULT)
+
+
+def test_version_shows_commit_date_and_pr(repos, monkeypatch):
+    pi, data = repos
+    commit(pi, "Merge pull request #93 from paul/branch")
+    sysm, _, _ = make_system(pi, data, monkeypatch)
+    v = sysm.status()["version"]
+    assert v["rev"] == git(pi, "rev-parse", "--short", "HEAD") and v["pr"] == 93
+    assert v["date"].startswith("20") and v["rolled_back"] is False
+    commit(pi, "Kleiner Fix (#7)")
+    assert system.System(lambda *a: None, repo=pi).version()["pr"] == 7
+    commit(pi, "ohne Nummer")
+    assert system.System(lambda *a: None, repo=pi).version()["pr"] is None
+    assert system.System(lambda *a: None, repo=data).version() == {}     # kein Git-Checkout
+
+
+def test_version_marks_rollback(repos, monkeypatch):
+    pi, data = repos
+    (data / system.RESULT).write_text(json.dumps({"old": "a" * 40, "new": "b" * 40, "error": ""}))
+    sysm, _, _ = make_system(pi, data, monkeypatch)
+    sysm.started()
+    assert sysm.status()["version"]["rolled_back"] is True
