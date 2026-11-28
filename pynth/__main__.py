@@ -30,6 +30,7 @@ from . import fast
 from .engine import Engine
 from .leds import StatusLed
 from .params import ParamStore
+from .datadir import default_dir, prepare
 from .presets import PresetStore, flatten, nest
 from .storage import load_json, save_json
 
@@ -74,7 +75,9 @@ def parse_args():
     ap.add_argument("--channels", type=int, default=1, help="1 = mono, 2 = gleiches Signal auf beide Kanaele")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--data", type=Path, default=ROOT, help="Ordner mit presets/, midi_map.json, state.json")
+    ap.add_argument("--data", type=Path, default=None,
+                    help="Ordner fuer Nutzerdaten (Standard ~/pynth-data oder PYNTH_DATA): eigene Presets, "
+                         "state.json, controller.json, midi_map.json, pin.json")
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--no-midi", action="store_true")
     ap.add_argument("--list-devices", action="store_true")
@@ -192,7 +195,7 @@ def main():
         return midi_monitor()
     if args.set_pin:
         from .system import set_pin
-        sys.exit(set_pin(args.data / "pin.json"))
+        sys.exit(set_pin(prepare(args.data or default_dir(), ROOT) / "pin.json"))
 
     t_import = time.monotonic() - T_START
     led = StatusLed("off" if args.render else args.led)
@@ -206,8 +209,9 @@ def main():
 
 
 def run(args, led, t_import):
-    data = args.data
-    presets = PresetStore(data / "presets")
+    data = prepare(args.data or default_dir(), ROOT)
+    log.info("Nutzerdaten: %s", data)
+    presets = PresetStore(data / "presets", builtin=ROOT / "presets")
     params = ParamStore()
     state_file = data / "state.json"
     if args.preset:

@@ -38,7 +38,7 @@ else
 fi
 
 echo "== PIN fuer 'Update' in der Web-UI"
-if [ -f "$PYNTH_HOME/pynth/pin.json" ]; then
+if [ -f "$PYNTH_HOME/pynth-data/pin.json" ] || [ -f "$PYNTH_HOME/pynth/pin.json" ]; then
     echo "PIN ist schon gesetzt (neue PIN: dieses Skript mit --pin)"
 else
     setpin || echo "Keine PIN gesetzt: Update aus der Web-UI geht erst mit PIN (Skript mit --pin)"
