@@ -75,6 +75,8 @@ def parse_args():
     ap.add_argument("--channels", type=int, default=1, help="1 = mono, 2 = gleiches Signal auf beide Kanaele")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--allow-host", action="append", default=[], metavar="NAME",
+                    help="weiterer Name fuer die Web-UI (z.B. mein-synth.lan), mehrfach moeglich")
     ap.add_argument("--data", type=Path, default=None,
                     help="Ordner fuer Nutzerdaten (Standard ~/pynth-data oder PYNTH_DATA): eigene Presets, "
                          "state.json, controller.json, midi_map.json, pin.json")
@@ -304,7 +306,7 @@ def run(args, led, t_import):
     from .web import App, serve
     httpd = serve(App(params, engine, presets, midi, ROOT / "web", audio_info, controller,
                       save_state=lambda: save_state(state_file, params),
-                      repo=ROOT, pin_file=data / "pin.json"), args.host, args.port)
+                      repo=ROOT, pin_file=data / "pin.json", allow_hosts=args.allow_host), args.host, args.port)
     log_startup("Web-UI laeuft", t_import)
     led.ready()
 
