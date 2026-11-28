@@ -400,7 +400,9 @@ pynth/app.py      baut alles zusammen und verdrahtet es (einziger Ort dafür), H
 pynth/params.py   Parametermodell
 pynth/events.py   Event-Bus für Live-Meldungen an die Browser, alle Event-Namen
 pynth/dsp.py      LFO, IIR-Filter, Delay-/Comb-/Allpass-Linien, Hall
-pynth/engine.py   Voices, ADSR, Noise, Signalkette
+pynth/engine.py   Ablauf pro Block: Events, LFO, Noise, Filter, Limiter
+pynth/voices.py   Stimmen: Zuteilung, Hüllkurve, Analog-Drift, C-Kern-Aufruf
+pynth/fx.py       Wärme, Lautstärke, Delay, Hall, Metronom
 pynth/midi.py     MIDI-Eingang, Hotplug, CC-Mapping, Learn
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)

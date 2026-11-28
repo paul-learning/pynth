@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from pynth import engine, fast
+from pynth import fast, voices
 
 SRC = fast.SRC.read_text()
 
@@ -15,8 +15,8 @@ def c_define(name):
 
 
 def test_constants_match_python():
-    assert c_define("EXP_K") == engine.EXP_K
-    assert c_define("ATK_RC") == pytest.approx(engine.ATK_RC, rel=1e-15)
+    assert c_define("EXP_K") == voices.EXP_K
+    assert c_define("ATK_RC") == pytest.approx(voices.ATK_RC, rel=1e-15)
     assert int(c_define("NVP")) == fast.NVP
     enum = re.search(r"enum\s*\{\s*(W_SINE[^}]*)\}", SRC).group(1)
     ids = {k.strip(): int(v) for k, v in (e.split("=") for e in enum.split(","))}

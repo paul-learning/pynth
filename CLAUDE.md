@@ -3,7 +3,7 @@
 Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 
 ## Architektur in einem Absatz
-`params.py` ist die einzige Quelle fuer Regler (ID, Bereich, Kurve). Audio: `engine.py` (Audio-Thread) -> `looper.py`, `dsp.py`, `fast.py` + `_kernel.c` (per ctypes). Eingang: `midi.py` (rtmidi-Threads) -> `controller.py`. UI und System: `web.py` (HTTP-Threads, SSE), `events.py` (Event-Bus, alle Event-Namen), `wifi.py`, `system.py` (sudo). Daten: `storage.py` (atomar), `presets.py`. Verdrahtung, Start und Hauptschleife: `app.py`; `__main__.py` ist nur Kommandozeile.
+`params.py` ist die einzige Quelle fuer Regler (ID, Bereich, Kurve). Audio: `engine.py` (Audio-Thread, nur Ablauf pro Block) -> `voices.py` (Stimmen), `fx.py` (Effekte), `looper.py`, `dsp.py`, `fast.py` + `_kernel.c` (per ctypes). Eingang: `midi.py` (rtmidi-Threads) -> `controller.py`. UI und System: `web.py` (HTTP-Threads, SSE), `events.py` (Event-Bus, alle Event-Namen), `wifi.py`, `system.py` (sudo). Daten: `storage.py` (atomar), `presets.py`. Verdrahtung, Start und Hauptschleife: `app.py`; `__main__.py` ist nur Kommandozeile.
 
 ## Regeln
 - Audio-Thread: keine Locks, kein I/O, keine Logs, keine Broadcasts (Ziel, siehe ARCH-R1-6).
