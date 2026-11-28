@@ -11,7 +11,7 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 - Dateien nur ueber `storage.save_json` schreiben.
 - Neue oder umbenannte Parameter: `params.py` (+ `RENAMED`/`DROPPED`).
 - Konstanten in `_kernel.c` und Python muessen gleich sein.
-- Neues Verhalten bekommt einen Test (sobald `tests/` existiert, ARCH-R1-1).
+- Neues Verhalten bekommt einen Test in `tests/` (`python -m pytest -q`, laeuft auch in CI). Klang absichtlich geaendert: `PYNTH_UPDATE_GOLDEN=1 python -m pytest tests/test_engine.py` und im PR sagen, warum.
 - Neue Features verdrahten nur an einer Stelle (Ziel `app.py`, #71); kein Feature-Code in `__main__`, `midi.py`, `web.py` ausser einem Aufruf.
 - Regeln stehen auf dem Server: der Browser bekommt Grenzen, Texte und abgeleitete Werte, statt sie selbst zu kennen (#74).
 - Gespeicherte Werte sind sprachneutral (`off`/`on`), die Anzeige uebersetzt (#75).

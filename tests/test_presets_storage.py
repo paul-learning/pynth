@@ -1,0 +1,81 @@
+import json
+
+from pynth.params import PARAMS, ParamStore
+from pynth.presets import PresetStore, flatten, nest
+from pynth.storage import load_json, save_json
+
+
+def test_nest_flatten_roundtrip():
+    ps = ParamStore()
+    ps.set("filter.cutoff", 1234.0)
+    ps.set("osc2.wave", "sine")
+    flat = flatten(nest(ps.values, "X"))
+    for p in PARAMS:
+        assert flat[p.id] == ps.values[p.id], p.id
+
+
+def test_flatten_old_formats():
+    # Pynth 0.1: osc1.level -> mix.osc1, altes Delay (delay_mix + delay_feedback) -> ein Regler
+    old = {"osc1": {"level": 0.4}, "fx": {"delay_mix": 0.3, "delay_feedback": 0.5}}
+    flat = flatten(old)
+    assert flat["mix.osc1"] == 0.4
+    assert abs(flat["fx.delay"] - 0.5) < 1e-9           # 0.3 / DELAY_MIX_MAX 0.6
+    assert "fx.delay_feedback" not in flat
+    # Mistral-Format: "type" statt "wave", "envelope"/"effects", "volume"
+    mistral = {"osc1": {"type": "saw"}, "envelope": {"attack": 0.2}, "effects": {"delay": 0.3},
+               "master": {"volume": 0.5}}
+    flat = flatten(mistral)
+    assert flat["osc1.wave"] == "saw"
+    assert flat["env.attack"] == 0.2
+    assert flat["master.volume"] == 0.5
+    assert abs(flat["fx.delay"] - 0.5) < 1e-9
+
+
+def test_builtin_presets_load(tmp_path):
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    store = PresetStore(tmp_path / "presets", builtin=root / "presets")
+    names = store.list()
+    assert names[0] == "Init" and len(names) == 6
+    ps = ParamStore()
+    for n in names:
+        ps.load_flat(store.load(n), n)                   # alle Start-Presets laden ohne Fehler
+
+
+def test_user_preset_shadows_and_delete_hides(tmp_path):
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    store = PresetStore(tmp_path / "presets", builtin=root / "presets")
+    store.save("Lead", {"filter.cutoff": 321.0})
+    assert store.load("Lead")["filter.cutoff"] == 321.0
+    assert store.delete("Lead")                           # eigene Kopie weg -> Original wieder da
+    assert store.load("Lead")["filter.cutoff"] != 321.0
+    assert store.delete("Lead")                           # Start-Preset nur ausgeblendet
+    assert "Lead" not in store.list()
+    assert (root / "presets" / "lead.json").exists()
+    store.save("Pad!", {})
+    store.save("Pad?", {})
+    assert {"Pad!", "Pad?"} <= set(store.list())          # gleicher Dateiname ueberschreibt nicht
+
+
+def test_save_json_atomic_and_bak(tmp_path):
+    f = tmp_path / "x.json"
+    save_json(f, {"a": 1})
+    save_json(f, {"a": 2})
+    assert json.loads(f.read_text()) == {"a": 2}
+    assert json.loads((tmp_path / "x.json.bak").read_text()) == {"a": 1}
+    assert not (tmp_path / "x.json.tmp").exists()
+
+
+def test_load_json_falls_back_to_bak(tmp_path):
+    f = tmp_path / "x.json"
+    save_json(f, {"a": 1})
+    save_json(f, {"a": 2})
+    f.write_text("{kaputt")                               # z.B. Stromausfall
+    assert load_json(f) == {"a": 1}
+    assert (tmp_path / "x.json.broken").exists()
+    assert json.loads(f.read_text()) == {"a": 1}          # wiederhergestellt
+
+
+def test_load_json_missing_returns_default(tmp_path):
+    assert load_json(tmp_path / "nix.json", {"d": 1}) == {"d": 1}
