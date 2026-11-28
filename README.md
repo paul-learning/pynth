@@ -91,6 +91,7 @@ Nützliche Optionen:
 | `--no-audio` | nur UI testen, z.B. am Laptop |
 | `--render demo.wav` | Demo ohne Soundkarte rendern |
 | `--led off` | Status-LED nicht benutzen (Standard: ACT bzw. led0) |
+| `--allow-host synth.lan` | weiterer Name für die Web-UI (mehrfach möglich, siehe unten) |
 
 Autostart: siehe `deploy/pynth.service` (Kommentar oben in der Datei, startet mit `--blocksize 512`).
 
@@ -304,6 +305,14 @@ Pi nicht auf `main`), steht der Fehler in der UI und es wird nicht neu gestartet
 die Dienst-Datei, die sudo-Regel, `requirements.txt` oder das WLAN-Skript, steht dabei, was man per
 SSH noch ausführen muss. Die PIN ist nur als Hash in `pin.json` gespeichert (nicht im Repo); nach
 5 falschen Versuchen ist das Update 5 Minuten gesperrt. Das sudo-Passwort geht nie über den Browser.
+
+**Schutz gegen fremde Webseiten:** Die Web-UI hat keine Anmeldung. Damit eine beliebige Webseite,
+die auf einem Handy im selben WLAN offen ist, den Pi nicht ausschalten oder ins falsche WLAN hängen
+kann, nimmt Pynth Befehle (POST) nur als JSON und nur von der eigenen Seite an, und antwortet nur
+unter bekannten Namen: jede IP-Adresse, `localhost`, `pynth.local`, `pynth.home` und der Rechnername
+mit üblichen Heimnetz-Endungen (z.B. `pynth.fritz.box`, `pynth.lan`). Ein anderer Name ergibt
+„403 unbekannter Name“; dann mit `--allow-host <name>` starten (in `deploy/pynth.service` an
+`ExecStart` anhängen).
 
 ## Diagnose: Web-UI langsam?
 

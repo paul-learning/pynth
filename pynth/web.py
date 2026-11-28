@@ -32,15 +32,26 @@ GET  /api/system      {"setup": true, "busy": null}       Ausschalten/Neustart e
 POST /api/system/poweroff                                 Zustand sichern, Pi ausschalten
 POST /api/system/reboot                                   Zustand sichern, Pi neu starten
 POST /api/system/update {"pin": "1234"}                  git pull + Pynth neu starten (Fortschritt per SSE "update")
+
+Schutz gegen fremde Webseiten (die Web-UI hat keine Anmeldung):
+- Jede Anfrage muss an einen bekannten Namen gehen (Host-Kopfzeile, siehe host_allowed):
+  IP-Adressen, localhost, pynth.local, pynth.home und <rechnername>.<lan-endung>.
+  Weitere Namen: --allow-host. Das verhindert DNS-Rebinding (fremde Seite unter eigenem Namen).
+- POST nur mit Content-Type application/json. Eine fremde Seite kann JSON nur mit
+  CORS-Vorabfrage schicken, und die beantwortet der Server nicht.
+- POST mit Origin-Kopfzeile nur von einem erlaubten Namen.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import queue
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .params import GROUP_LABELS
 
@@ -55,10 +66,52 @@ STATIC = {
 }
 
 
+# Namen, unter denen die Web-UI erreichbar ist (zusaetzlich: jede IP-Adresse, --allow-host)
+KNOWN_HOSTS = {"localhost", "pynth.local", "pynth.home"}
+LAN_SUFFIXES = ("", ".local", ".home", ".lan", ".fritz.box", ".localdomain", ".home.arpa")
+
+
+def default_hosts() -> set[str]:
+    """Bekannte Namen plus Rechnername mit ueblichen Heimnetz-Endungen (z.B. pynth.fritz.box)."""
+    names = set(KNOWN_HOSTS)
+    try:
+        h = socket.gethostname().split(".")[0].lower()
+    except OSError:
+        h = ""
+    for base in {"pynth", h} - {""}:
+        names.update(base + suf for suf in LAN_SUFFIXES)
+    return names
+
+
+def _hostname(value: str | None) -> str | None:
+    """'pynth.local:8080' -> 'pynth.local', '[::1]:8080' -> '::1'. None bei Unsinn."""
+    if not value:
+        return None
+    try:
+        h = urlsplit("//" + value.strip()).hostname
+    except ValueError:
+        return None
+    return h.rstrip(".").lower() if h else None
+
+
+def host_allowed(value: str | None, allowed: set[str]) -> bool:
+    """Host- bzw. Origin-Name erlaubt? IP-Adressen immer (DNS-Rebinding braucht einen Namen)."""
+    h = _hostname(value)
+    if not h:
+        return False
+    try:
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        return h in allowed
+
+
 class App:
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller=None,
-                 save_state=None, repo: Path | None = None, pin_file: Path | None = None):
+                 save_state=None, repo: Path | None = None, pin_file: Path | None = None,
+                 allow_hosts=()):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
+        self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
         self.web_dir = Path(web_dir)
         self.audio_info = audio_info
@@ -108,7 +161,37 @@ def make_handler(app: App):
             self.end_headers()
             self.wfile.write(body)
 
+        def _forbidden(self, why: str) -> bool:
+            log.warning("Web: abgewiesen (%s) %s %s", why, self.command, self.path)
+            body = (f"pynth: {why}. Erreichbar unter http://pynth.local:8080 oder der IP-Adresse; "
+                    "weitere Namen mit --allow-host.").encode()
+            self.send_response(403)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return False
+
+        def _check_host(self) -> bool:
+            host = self.headers.get("Host")
+            if host_allowed(host, app.allowed_hosts):
+                return True
+            return self._forbidden(f"unbekannter Name {_hostname(host) or '-'}")
+
+        def _check_post(self) -> bool:
+            if not self._check_host():
+                return False
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                return self._forbidden("POST nur mit Content-Type application/json")
+            origin = self.headers.get("Origin")          # fehlt z.B. bei curl: dann reicht der Host
+            if origin is not None and not host_allowed(urlsplit(origin).netloc, app.allowed_hosts):
+                return self._forbidden(f"fremde Seite {origin}")
+            return True
+
         def do_GET(self):
+            if not self._check_host():
+                return
             if self.path in ("/", "/index.html"):
                 body = (app.web_dir / "index.html").read_bytes()
                 self.send_response(200)
@@ -163,6 +246,9 @@ def make_handler(app: App):
                 self.close_connection = True
 
         def do_POST(self):
+            if not self._check_post():
+                self.close_connection = True       # Body nicht gelesen
+                return
             try:
                 n = int(self.headers.get("Content-Length") or 0)
                 data = json.loads(self.rfile.read(n) or b"{}")
