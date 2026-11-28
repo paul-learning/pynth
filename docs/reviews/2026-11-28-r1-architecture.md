@@ -4,7 +4,7 @@
 - **Commit:** `a06aa43` (`origin/main` nach PR #57)
 - **Datum:** 2026-11-28
 - **Vorheriger Report:** keiner (erster Durchlauf)
-- **Prozess:** uebernommen aus `paul-learning/gifitup` (`docs/reviews/`, `.claude/agents/`), siehe `docs/reviews/README.md`
+- **Prozess:** schmaler Wartbarkeits-Check, siehe `docs/reviews/README.md`. Security nur am Rand (SEC-R1-1, SEC-R1-2 unten)
 
 ## Umfang
 
@@ -208,11 +208,9 @@ Jedes umsetzbare Finding hat ein Issue mit Label `review-finding` (Links unten).
 
 **Vorgeschlagene Reihenfolge** (Nachtrag: Wartbarkeit vorne, auf Wunsch des Owners):
 
-1. SEC-R1-1 (#59) und ARCH-R1-2 (#60): klein und dringend, laufen schon als PRs
+1. ARCH-R1-2 (#60) und der CSRF-Fix SEC-R1-1 (#59): klein und dringend, laufen schon als PRs
 2. Refactoring-Plan Schritt 0 bis 8 (Abschnitt Wartbarkeit), in dieser Reihenfolge; Uebersicht in #76
-3. ARCH-R1-3 (Update mit Rauchtest), ARCH-R1-6, SEC-R1-2 dazwischen, wenn passend
+3. ARCH-R1-3 (Update mit Rauchtest), ARCH-R1-6 dazwischen, wenn passend
 4. Rest beim naechsten Anfassen
 
-Issue-Links: Refactoring-Plan #76 (Schritte #71 bis #75). ARCH-R1-1 #61, ARCH-R1-2 #60, ARCH-R1-3 #62, ARCH-R1-4 #64, ARCH-R1-5 #63, ARCH-R1-6 #65, ARCH-R1-7 #66, ARCH-R1-8 in #72/#73, ARCH-R1-9 in #74, ARCH-R1-10 in #68, ARCH-R1-12 und -14 in #71, ARCH-R1-13 und -16 in #74/#66, ARCH-R1-15 in #75, ARCH-R1-11 in #31. Security: SEC-R1-1 #59, SEC-R1-2 #67, SEC-R1-3 bis -5 zusammen in #69.
-
-Abweichung von gifitup: die low-Findings stehen gesammelt als Checkliste in einem Issue je Report statt einzeln, damit das Backlog nicht mit Kleinkram vollaeuft.
+Issue-Links: Refactoring-Plan #76 (Schritte #71 bis #75). ARCH-R1-1 #61, ARCH-R1-2 #60, ARCH-R1-3 #62, ARCH-R1-4 #64, ARCH-R1-5 #63, ARCH-R1-6 #65, ARCH-R1-7 #66, ARCH-R1-8 in #72/#73, ARCH-R1-9 in #74, ARCH-R1-10 in #68, ARCH-R1-12 und -14 in #71, ARCH-R1-13 und -16 in #74/#66, ARCH-R1-15 in #75, ARCH-R1-11 in #31. Security (nur am Rand): SEC-R1-1 #59 (Webseiten im selben WLAN koennen den Pi ausschalten, Fix in #77), SEC-R1-2 #67 (Hotspot-Passwort `pynthpynth` steht im Repo).

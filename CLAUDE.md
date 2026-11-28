@@ -17,8 +17,8 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 - Gespeicherte Werte sind sprachneutral (`off`/`on`), die Anzeige uebersetzt (#75).
 - Refactoring-Plan und Zielstruktur: `docs/reviews/2026-11-28-r1-architecture.md`, Abschnitt Wartbarkeit (#76).
 
-## Review-Prozess
-Siehe `docs/reviews/README.md` und `.claude/agents/`. Pro PR `code-reviewer`; bei `web.py`, `system.py`, `wifi.py`, `deploy/`, Rechten zusaetzlich `security-reviewer`. Feature-Pause nach ~10 bis 15 Feature-PRs: `architecture-reviewer` + `security-reviewer` ueber alles.
+## Wartbarkeits-Check
+Ab und zu (etwa alle 20 bis 30 Feature-PRs) `.claude/agents/architecture-reviewer.md` laufen lassen, siehe `docs/reviews/README.md`. Kein Pflicht-Review pro PR.
 
 ## Review-Lehren
 Eine Zeile pro wiederkehrender Fehlerart, max. 50 Zeilen.
