@@ -47,7 +47,7 @@ Polyphoner Subtraktiv-Synth in Python (numpy/scipy), spielbar per MIDI-Keyboard
 * **Web-Stack**: nur Python-Standardbibliothek (`http.server` + Server-Sent Events),
   eine HTML-Datei mit Vanilla-JS. Nichts zu installieren, kaum RAM. Dreht man einen
   MIDI-Knopf, bewegt sich der Slider im Browser mit.
-* **Presets**: JSON in `presets/`, verschachtelt nach Gruppe. Fehlende Werte → Default.
+* **Presets**: JSON, verschachtelt nach Gruppe. Start-Presets in `presets/` (Repo), eigene in `~/pynth-data/presets/`. Fehlende Werte → Default.
   Ältere Formate werden beim Laden übersetzt (Mistral-Format und Pynth 0.1, z.B.
   `osc1.level` → `mix.osc1`); auch alte `midi_map.json`-Einträge werden umgeschrieben.
   Der letzte Zustand wird alle 5 s in `state.json` gesichert und beim Start geladen.
@@ -72,8 +72,17 @@ Zusätzlich landet jede geänderte Fassung von `controller.json` und `midi_map.j
 Zeitstempel in `backups/` (die letzten 30). Zurückholen: Pynth stoppen, gewünschte Fassung
 über die Datei kopieren, Pynth starten. Jede Änderung an den Bänken steht im Log
 (`journalctl -u pynth | grep Bank`).
-`midi_map.json` und `state.json` sind Nutzerdaten, stehen in `.gitignore` und bleiben
-bei `git pull` unangetastet. Fehlen sie, startet Pynth mit leerem Mapping bzw. Defaults.
+**Nutzerdaten liegen außerhalb des Repos** in `~/pynth-data/` (auf dem Pi
+`/home/pynth/pynth-data/`, anderer Ort: `--data` oder `PYNTH_DATA`): `state.json`,
+`controller.json`, `midi_map.json`, `pin.json`, `backups/` und eigene Presets in `presets/`.
+Pynth ändert nie Dateien im Repo, darum kann `git pull` (auch der Update-Knopf) nicht an
+lokalen Änderungen scheitern. Die 6 Start-Presets bleiben im Repo: Speichern unter ihrem Namen
+legt eine eigene Kopie an, die sie verdeckt; Löschen der Kopie bringt das Original zurück,
+Löschen eines Start-Presets blendet es nur aus (`hidden_presets.json`).
+**Umzug von älteren Ständen** passiert beim ersten Start von selbst: Nutzerdateien und eigene
+Presets werden aus dem Repo verschoben, überschriebene Start-Presets als eigene übernommen,
+gelöschte ausgeblendet, danach stellt Git die Start-Presets im Repo wieder her (Log: `Umzug:`).
+Fehlen die Dateien, startet Pynth mit leerem Mapping bzw. Defaults.
 
 Dann im Browser: **http://pynth.local:8080** (oder http://192.168.178.148:8080).
 Ohne Keyboard spielen: Klaviatur unten oder Computertastatur (A W S E D F T G Z H U J K O L).
@@ -398,7 +407,8 @@ pynth/leds.py     Status-LED (startet / spielbereit / Fehler)
 pynth/system.py   Ausschalten / Neustart (sudo-Regel: deploy/install-system.sh)
 pynth/wifi.py     WLAN-Status, Scan, Verbinden (für die Web-UI)
 deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richtet alles ein
-pynth/presets.py  Preset-Format (JSON)
+pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
+pynth/datadir.py  Ordner für Nutzerdaten (~/pynth-data), einmaliger Umzug aus dem Repo
 web/index.html    Web-UI
 presets/*.json    6 Start-Presets
 ```

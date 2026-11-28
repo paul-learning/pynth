@@ -25,7 +25,9 @@ import re
 from pathlib import Path
 
 from .params import DROPPED, PARAMS, RENAMED, delay_from_mix
-from .storage import save_json
+from .storage import load_json, save_json
+
+HIDDEN = "hidden_presets.json"
 
 _ALIASES = {"envelope": "env", "effects": "fx"}
 _KEY_ALIASES = {"type": "wave", "volume": "level", "reverb": "reverb_mix"}
@@ -73,28 +75,56 @@ def _slug(name: str) -> str:
     return s or "preset"
 
 
+def _name_of(f: Path) -> str | None:
+    try:
+        return json.loads(f.read_text()).get("name", f.stem)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 class PresetStore:
-    def __init__(self, folder: Path):
-        self.folder = Path(folder)
+    """Start-Presets (lesend, im Repo) und eigene Presets (im Datenordner).
+
+    Ein eigenes Preset mit demselben Namen verdeckt das Start-Preset. Loeschen eines
+    eigenen Presets bringt ein verdecktes Start-Preset wieder zum Vorschein; Loeschen eines
+    Start-Presets blendet es nur aus (hidden_presets.json), die Datei im Repo bleibt.
+    """
+
+    def __init__(self, folder: Path, builtin: Path | None = None):
+        self.folder = Path(folder)                       # eigene Presets (schreibbar)
         self.folder.mkdir(parents=True, exist_ok=True)
+        self.builtin = Path(builtin) if builtin and Path(builtin) != self.folder else None
+        self.hidden_file = self.folder.parent / HIDDEN
+
+    def _hidden(self) -> set[str]:
+        h = load_json(self.hidden_file, []) if self.hidden_file.exists() else []
+        return {x for x in h if isinstance(x, str)} if isinstance(h, list) else set()
+
+    def _set_hidden(self, names: set[str]):
+        save_json(self.hidden_file, sorted(names), backup=False)
+
+    def _scan(self, folder: Path | None) -> dict[str, Path]:
+        out: dict[str, Path] = {}
+        if folder and folder.is_dir():
+            for f in sorted(folder.glob("*.json")):
+                n = _name_of(f)
+                if n is not None and n not in out:
+                    out[n] = f
+        return out
+
+    def _all(self) -> dict[str, Path]:
+        """Name -> Datei, eigene vor Start-Presets, ausgeblendete fehlen."""
+        own = self._scan(self.folder)
+        hidden = self._hidden()
+        merged = {n: f for n, f in self._scan(self.builtin).items() if n not in hidden}
+        merged.update(own)
+        return merged
 
     def list(self) -> list[str]:
-        names = []
-        for f in sorted(self.folder.glob("*.json")):
-            try:
-                names.append(json.loads(f.read_text()).get("name", f.stem))
-            except (OSError, ValueError):
-                continue
-        return names
+        return sorted(self._all(), key=lambda n: (n != "Init", n.lower()))
 
     def _find(self, name: str) -> Path | None:
-        for f in self.folder.glob("*.json"):
-            try:
-                if json.loads(f.read_text()).get("name", f.stem) == name:
-                    return f
-            except (OSError, ValueError):
-                continue
-        return None
+        return self._all().get(name)
 
     def load(self, name: str) -> dict:
         f = self._find(name)
@@ -103,12 +133,24 @@ class PresetStore:
         return flatten(json.loads(f.read_text()))
 
     def save(self, name: str, flat: dict) -> Path:
-        f = self._find(name) or self.folder / f"{_slug(name)}.json"
+        f = self._scan(self.folder).get(name)
+        if f is None:                                   # neuer Dateiname, ohne andere zu ueberschreiben
+            base = _slug(name)
+            f, i = self.folder / f"{base}.json", 2
+            while f.exists():
+                f, i = self.folder / f"{base}_{i}.json", i + 1
         save_json(f, nest(flat, name, preset=True), backup=False)
+        hidden = self._hidden()
+        if name in hidden:
+            self._set_hidden(hidden - {name})
         return f
 
     def delete(self, name: str) -> bool:
-        f = self._find(name)
-        if f:
+        f = self._scan(self.folder).get(name)
+        if f is not None:
             f.unlink()
-        return f is not None
+            return True
+        if name in self._scan(self.builtin):
+            self._set_hidden(self._hidden() | {name})
+            return True
+        return False
