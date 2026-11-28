@@ -55,8 +55,7 @@ def test_gate_half_step_and_no_hanging_note():
 
 
 def test_hold_keeps_running_and_new_chord_replaces():
-    a, p = make(**{"arp.hold": "on"})
-    a.update(p)
+    a, p = make(**{"arp.on": "hold"})
     a.key("on", 60, 100)
     a.key("on", 64, 100)
     a.key("off", 60)
@@ -108,3 +107,43 @@ def test_off_by_default_changes_nothing():
     eng.note_on(60, 100)
     eng.render(512)
     assert [v.note for v in eng.voices.active()] == [60]
+
+
+def _play_and_release(params, eng, keys, blocks_held):
+    for n in keys:
+        eng.note_on(n, 100)
+    for _ in range(blocks_held):
+        eng.render(512)
+    for n in keys:
+        eng.note_off(n)
+
+
+def test_release_during_arp_note_leaves_nothing_hanging():
+    """Regression: Tasten los, waehrend eine Arp-Note klang -> Note-Off ging verloren (Absturz im Block)."""
+    params = ParamStore()
+    params.set("arp.on", "on")
+    eng = Engine(params, SR, seed=1)
+    _play_and_release(params, eng, [60, 64], 3)            # mitten im ersten Schritt loslassen
+    for _ in range(20):
+        eng.render(512)
+    assert not [v for v in eng.voices.active() if not v.released]
+
+
+def test_hold_then_off_silences():
+    """Paul: Arp mit Hold gespielt, wieder auf aus -> nichts darf weiterklingen."""
+    params = ParamStore()
+    params.set("arp.on", "hold")
+    eng = Engine(params, SR, seed=1)
+    _play_and_release(params, eng, [60, 64, 67], 30)
+    for _ in range(30):
+        eng.render(512)
+    assert sorted(eng.arp.notes()) == [60, 64, 67]                  # Hold: laeuft weiter
+    params.set("arp.on", "off")
+    for _ in range(5):
+        eng.render(512)
+    assert not [v for v in eng.voices.active() if not v.released]
+
+
+def test_old_hold_mapping_moves_to_arp_control():
+    from pynth.params import DROPPED, RENAMED_CONTROLS
+    assert "arp.hold" in DROPPED and RENAMED_CONTROLS["arp.hold"] == "arp.on"

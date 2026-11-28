@@ -62,8 +62,8 @@ class Arp:
         beim Einschalten verstummen die direkt gespielten Tasten, beim Ausschalten klingen sie
         wieder direkt (und die Arp-Note geht aus)."""
         out = []
-        on = p.get("arp.on") == "on"
-        hold = p.get("arp.hold") == "on"
+        on = p.get("arp.on") in ("on", "hold")
+        hold = p.get("arp.on") == "hold"
         if hold != self.hold:
             self.hold = hold
             self.latched = list(self.keys)
@@ -122,7 +122,7 @@ class Arp:
         step = DIVISIONS.get(p.get("arp.rate", "1/8"), 0.5)
         has_notes = bool(self.notes())
         if not has_notes:
-            out += self._stop()
+            out += [(0,) + e for e in self._stop()]     # Tasten los: Arp-Note sofort aus
             self.idx = 0
         elif not self._running and looper_pos is None:
             self.clock = 0.0                        # freie Uhr: erster Schritt sofort

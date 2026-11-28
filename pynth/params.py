@@ -123,14 +123,15 @@ PARAMS: list[Param] = [
 
     # Arpeggiator (arp.py): Tempo = looper.bpm, laeuft der Looper, synchron zu dessen Raster.
     # Spielhilfe wie der Looper, nicht Teil des Klangs. an/aus per "L" auf eine Taste legbar.
-    Param("arp.on", "Arp", "arp", default="off", choices=("off", "on"), labels=("aus", "an"), preset=False),
+    # Ein Regler fuer an/aus und Hold (ein Knob reicht): hold = Muster laeuft nach dem Loslassen
+    # weiter, der naechste Akkord ersetzt den alten
+    Param("arp.on", "Arp", "arp", default="off", choices=("off", "on", "hold"), labels=("aus", "an", "Hold"),
+          preset=False),
     Param("arp.mode", "Muster", "arp", default="up", choices=("up", "down", "updown", "random"),
           labels=("hoch", "runter", "hoch-runter", "Zufall"), preset=False),
     Param("arp.rate", "Teilung", "arp", default="1/8", choices=("1/4", "1/8", "1/16", "1/8T"),
           labels=("1/4", "1/8", "1/16", "1/8 T"), preset=False),
     Param("arp.octaves", "Oktaven", "arp", 1, 3, 1, step=1, preset=False),
-    # Hold: Muster laeuft nach dem Loslassen weiter, neuer Akkord ersetzt den alten
-    Param("arp.hold", "Hold", "arp", default="off", choices=("off", "on"), labels=("aus", "an"), preset=False),
 
     # Looper (nicht Teil des Klangs: Preset laden laesst die Werte stehen)
     # BPM: Bereich in der Web-UI einstellbar (z.B. 60-180 fuer feine Schritte am Knob)
@@ -149,14 +150,14 @@ PARAMS: list[Param] = [
 RENAMED = {"osc1.level": "mix.osc1", "osc2.level": "mix.osc2", "noise.level": "mix.noise",
            "fx.delay_mix": "fx.delay"}
 # Entfallene Parameter: werden beim Laden still ignoriert (fx.delay_feedback ist in fx.delay
-# aufgegangen, looper.speed wurde looper.bpm)
-DROPPED = {"fx.delay_feedback", "looper.speed"}
+# aufgegangen, looper.speed wurde looper.bpm, arp.hold ist ein Wert von arp.on)
+DROPPED = {"fx.delay_feedback", "looper.speed", "arp.hold"}
 # Umbenannte Auswahlwerte: gespeichert wird sprachneutral, die Anzeige kommt aus Param.labels (#75).
 # Gilt ueberall, wo ein Wert gesetzt wird (Presets, state.json, Web-API).
 RENAMED_VALUES = {"aus": "off", "an": "on"}
 # Nur fuer Knob-/CC-Belegungen (controller.json, midi_map.json): der Tempo-Knob bleibt Tempo-Knob.
 # Werte werden nicht uebernommen (x-fach ist etwas anderes als BPM).
-RENAMED_CONTROLS = {**RENAMED, "looper.speed": "looper.bpm"}
+RENAMED_CONTROLS = {**RENAMED, "looper.speed": "looper.bpm", "arp.hold": "arp.on"}
 
 DELAY_MIX_MAX = 0.6                       # fx.delay 1 -> Mix 0.6
 DELAY_FB_MIN, DELAY_FB_MAX = 0.15, 0.85   # bleibt unter der Selbstoszillation
