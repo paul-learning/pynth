@@ -50,13 +50,20 @@ static inline double osc(int w, double t, double dt)
  *  6 released  7 t (bzw. t_rel wenn released)  8 start_level
  *  9 attack[samples]  10 decay[samples]  11 sustain  12 rel_level
  *  13 release[samples]  14 velocity
+ *  15 Attack-Kurve: 0 = linear, 1 = analog (RC-Ladekurve), dazwischen gemischt
+ *  16 inc1 am Blockende  17 inc2 am Blockende (Analog-Drift: Tonhoehe gleitet
+ *     ueber den Block von inc zu inc_end, keine Stufen)
  * phases: 2 pro Stimme (Osc 1, Osc 2), werden fortgeschrieben.
  * pmod: Tonhoehen-Faktor pro Sample oder NULL.
  * mix/envsum werden aufaddiert (vorher nullen).
  * envmax: groesster Huellkurvenwert (ohne Velocity) ueber alle Stimmen, pro
  * Sample, fuer die Filter-Huellkurve, oder NULL. Vorher nullen.
  */
-#define NVP 16
+#define NVP 18
+
+/* Analoge Attack: Kondensator laedt gegen 1,3 statt 1 (wie klassische
+ * ADSR-Chips), erreicht 1 genau bei t = a. ln(1,3/0,3) */
+#define ATK_RC 1.4663370687934272
 
 void render_voices(int nv, int n, const double *vp, double *phases,
                    const double *pmod, double *mix, double *envsum, double *envmax)
@@ -68,6 +75,15 @@ void render_voices(int nv, int n, const double *vp, double *phases,
         int released = q[6] != 0.0;
         double t = q[7], start = q[8], a = q[9], d = q[10], s = q[11];
         double rel = q[12], r = q[13], vel = q[14];
+        double curve = q[15];
+        double dinc1 = (q[16] - inc1) / n, dinc2 = (q[17] - inc2) / n;
+        /* RC-Attack rekursiv: qa = exp(-ATK_RC * tt / a) */
+        double qa = 0.0, qmul = 1.0, anorm = 0.0;
+        if (!released && curve > 0.0 && t < a) {
+            qa = exp(-ATK_RC * t / a);
+            qmul = exp(-ATK_RC / a);
+            anorm = 1.0 / (1.0 - exp(-ATK_RC));
+        }
         double ph1 = phases[2 * v], ph2 = phases[2 * v + 1];
 
         /* Huellkurve rekursiv statt exp() pro Sample */
@@ -87,7 +103,12 @@ void render_voices(int nv, int n, const double *vp, double *phases,
             } else {
                 double tt = t + i;
                 if (tt < a) {
-                    env = start + (1.0 - start) * (tt / a);
+                    double x = tt / a;
+                    if (curve > 0.0) {
+                        x += curve * ((1.0 - qa) * anorm - x);
+                        qa *= qmul;
+                    }
+                    env = start + (1.0 - start) * x;
                 } else {
                     if (tt - a < 1.0) dec = exp(-EXP_K * (tt - a) / d);  /* Uebergang Attack->Decay */
                     env = s + (1.0 - s) * dec;
@@ -99,6 +120,8 @@ void render_voices(int nv, int n, const double *vp, double *phases,
 
             double pm = pmod ? pmod[i] : 1.0;
             double dt1 = inc1 * pm, dt2 = inc2 * pm;
+            inc1 += dinc1;
+            inc2 += dinc2;
             ph1 += dt1;
             ph1 -= floor(ph1);
             ph2 += dt2;

@@ -19,7 +19,7 @@ log = logging.getLogger("pynth.fast")
 
 SRC = Path(__file__).with_name("_kernel.c")
 WAVE_ID = {"sine": 0, "saw": 1, "square": 2, "triangle": 3}
-NVP = 16                     # Parameter pro Stimme, siehe _kernel.c
+NVP = 18                     # Parameter pro Stimme, siehe _kernel.c
 
 _P = ctypes.c_void_p
 _I = ctypes.c_int

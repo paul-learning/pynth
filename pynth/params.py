@@ -106,6 +106,8 @@ PARAMS: list[Param] = [
     Param("fx.delay_time", "Delay Zeit", "fx", 0.05, 1.5, 0.35, curve="exp", unit="s"),
     Param("fx.reverb_mix", "Hall Mix", "fx", 0, 1, 0.15),
     Param("fx.reverb_size", "Hall Größe", "fx", 0, 1, 0.6),
+    # Analog-Charakter: Drift/Streuung, freie Oszillatoren, RC-Attack, Waerme. 0 = rein digital
+    Param("fx.analog", "Analog", "fx", 0, 1, 0.5),
 
     # Looper (nicht Teil des Klangs: Preset laden laesst die Werte stehen)
     # BPM: Bereich in der Web-UI einstellbar (z.B. 60-180 fuer feine Schritte am Knob)
