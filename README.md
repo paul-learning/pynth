@@ -305,6 +305,25 @@ die Dienst-Datei, die sudo-Regel, `requirements.txt` oder das WLAN-Skript, steht
 SSH noch ausführen muss. Die PIN ist nur als Hash in `pin.json` gespeichert (nicht im Repo); nach
 5 falschen Versuchen ist das Update 5 Minuten gesperrt. Das sudo-Passwort geht nie über den Browser.
 
+## Diagnose: Web-UI langsam?
+
+In der Web-UI unten die Karte **System** aufklappen, Abschnitt **Diagnose** (alle 2 s neu):
+
+- **Python-Verzögerung** hoch (max über ~50 ms): der Pi ist zu beschäftigt, der Web-Server kommt
+  nicht dran. Meist zusammen mit hoher Audio-Last (z.B. viele Stimmen, Analog, Hall).
+- **Hänger** im Browser hoch, Pi-Werte normal: das Handy/Tablet ist überlastet, nicht der Pi.
+- **GEDROSSELT / UNTERSPANNUNG**: Pi zu heiß bzw. Netzteil zu schwach.
+- **Offene Browser-Verbindungen** mehr als 2: alte Tabs auf anderen Geräten schließen.
+
+Dieselben Werte gibt es als JSON unter `http://pynth.local:8080/api/diag` und jede Minute als
+Zeile im Log, Warnungen sofort, wenn die Web-UI spürbar warten muss:
+
+```bash
+journalctl -u pynth --since "10 min ago" | grep -i -E "diagnose|langsam|underrun"
+journalctl -u pynth -f          # live mitlesen (Strg+C beendet)
+top -H -p $(pgrep -f "python -m pynth")   # CPU pro Thread (Audio, web, diag ...)
+```
+
 ## Looper (Takte, BPM, Click)
 
 Der Looper nimmt auf, **was** du spielst (Noten, Anschlag, Sustain-Pedal), nicht den Klang.
