@@ -151,9 +151,9 @@ class Engine:
         t0 = time.perf_counter()
         p = dict(self.params.values)        # Schnappschuss: Werte aendern sich nicht mitten im Block
         self._handle_events(p)
-        click_on = p.get("looper.click") == "an"
+        click_on = p.get("looper.click") == "on"
         loop_ev, clicks = self.looper.tick(n, p.get("looper.bpm", 120.0), p.get("looper.bars", 4),
-                                           p.get("looper.quantize", "aus"), click_on)
+                                           p.get("looper.quantize", "off"), click_on)
         if not loop_ev:
             out = self._render(n, p)
         else:

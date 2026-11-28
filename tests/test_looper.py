@@ -15,7 +15,7 @@ TOL = 1
 class Rig:
     """Faehrt den Looper wie die Engine: Befehle/Eingaben am Blockanfang, dann tick()."""
 
-    def __init__(self, bars=1, quantize="aus", block=100):
+    def __init__(self, bars=1, quantize="off", block=100):
         self.lp = Looper(SR)
         self.bars, self.quantize, self.block = bars, quantize, block
         self.t = 0                      # Samples seit Start
@@ -116,7 +116,7 @@ def test_quantize_moves_onset_keeps_length_and_is_reversible():
     t_off = next(t for t, k in on if k == "off" and t > t_on)
     assert t_on == pytest.approx(start + BAR + BEAT, abs=TOL)    # aufs Raster gerueckt
     assert t_off - t_on == pytest.approx(BEAT, abs=TOL)         # Laenge bleibt
-    rig.quantize = "aus"
+    rig.quantize = "off"
     rig.out = []
     rig.run(BAR)
     assert rig.notes_on()[0][0] % BAR == pytest.approx((start + BEAT + 100) % BAR, abs=TOL)   # Original zurueck

@@ -41,9 +41,9 @@ function drawLoopSettings() {
   $('#lbarsval').textContent = txt; $('#llbarsv').textContent = txt;
   for (const el of [$('#lbar'), $('#llbar')]) el.style.setProperty('--nb', n);
   $('#llbpm').textContent = `${Math.round(loopBpm())} BPM`;
-  const click = values['looper.click'] === 'an', q = values['looper.quantize'] || 'aus';
+  const click = values['looper.click'] === 'on', q = values['looper.quantize'] || 'off';
   $('#llclick').textContent = click ? 'Click an' : 'Click aus'; $('#llclick').classList.toggle('on', click);
-  $('#llq').textContent = 'Q ' + q; $('#llq').classList.toggle('on', q !== 'aus');
+  $('#llq').textContent = 'Q ' + fmt(schema['looper.quantize'], q); $('#llq').classList.toggle('on', q !== 'off');
   $('#lbm').disabled = $('#llbm').disabled = n <= 1;
   $('#lbp').disabled = $('#llbp').disabled = n >= maxBars();
 }
@@ -93,7 +93,7 @@ function setLoopParam(id, v) { values[id] = v; refresh(id); sendParam(id, v); }
 const addBars = d => setLoopParam('looper.bars', Math.max(1, Math.min(maxBars(), loopBars() + d)));
 $('#lbm').onclick = $('#llbm').onclick = () => addBars(-1);
 $('#lbp').onclick = $('#llbp').onclick = () => addBars(1);
-$('#llclick').onclick = () => setLoopParam('looper.click', values['looper.click'] === 'an' ? 'aus' : 'an');
+$('#llclick').onclick = () => setLoopParam('looper.click', values['looper.click'] === 'on' ? 'off' : 'on');
 $('#llq').onclick = () => { const c = schema['looper.quantize'].choices, i = c.indexOf(values['looper.quantize']);
   setLoopParam('looper.quantize', c[(i + 1) % c.length]); };
 // Einstellbarer Bereich des BPM-Reglers

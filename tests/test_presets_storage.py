@@ -79,3 +79,20 @@ def test_load_json_falls_back_to_bak(tmp_path):
 
 def test_load_json_missing_returns_default(tmp_path):
     assert load_json(tmp_path / "nix.json", {"d": 1}) == {"d": 1}
+
+
+def test_old_german_choice_values_migrate():
+    """#75: gespeichert wird sprachneutral; alte state.json mit aus/an wird beim Laden umgestellt."""
+    ps = ParamStore()
+    ps.load_flat(flatten({"looper": {"click": "an", "quantize": "aus"}}))
+    assert ps.values["looper.click"] == "on" and ps.values["looper.quantize"] == "off"
+    assert ps.set("looper.click", "aus") and ps.values["looper.click"] == "off"
+
+
+def test_choice_values_language_neutral():
+    """Gespeicherte Auswahlwerte sind keine deutschen Woerter; Anzeige steht in Param.labels."""
+    for p in PARAMS:
+        if p.choices:
+            assert not set(p.choices) & {"aus", "an"}, p.id
+            assert not p.labels or len(p.labels) == len(p.choices), p.id
+            assert p.default in p.choices, p.id

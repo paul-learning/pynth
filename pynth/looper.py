@@ -53,7 +53,7 @@ COMMANDS = ("record", "stop", "play", "clear")   # Befehle von aussen (Web-UI, T
 BEATS_PER_BAR = 4
 MAX_BARS = 32
 COUNT_IN_EARLY = 0.25     # Schlaege: so knapp vor der Eins gespielt zaehlt als "auf der Eins"
-QUANT_GRID = {"aus": 0.0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25}
+QUANT_GRID = {"off": 0.0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25}
 
 STATES = ("empty", "countin", "recording", "stopped", "playing", "overdub")
 
@@ -255,7 +255,7 @@ class Looper:
                 self._sustained.clear()
 
     # ------------------------------ Abspielen ------------------------------
-    def tick(self, n: int, bpm: float = 120.0, bars: int = 4, quantize: str = "aus",
+    def tick(self, n: int, bpm: float = 120.0, bars: int = 4, quantize: str = "off",
              click: bool = False):
         """Einen Audio-Block (n Samples) weiter.
 

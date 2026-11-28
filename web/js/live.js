@@ -32,7 +32,7 @@ function buildLive() {
       + `<div class="grp">${esc((window.groupLabels || {})[p.group] || p.group)}</div>`
       + `<div class="nm">${esc(p.label)}</div>`
       + (p.choices.length   // Auswahl-Regler (z.B. Wellenform): alle Optionen zeigen, gewählte markiert
-        ? `<div class="opts">${p.choices.map(c => `<span data-v="${esc(c)}">${esc(c)}</span>`).join('')}</div>`
+        ? `<div class="opts">${p.choices.map(c => `<span data-v="${esc(c)}">${esc(label(p, c))}</span>`).join('')}</div>`
         : `<div class="dz"><div class="v"></div><div class="bar"><div></div></div></div>`);
     (liveTiles[pid] = liveTiles[pid] || []).push({v: t.querySelector('.v'), bar: t.querySelector('.bar div'),
                                                   opts: t.querySelector('.opts'), tile: t});
