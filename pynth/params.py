@@ -84,6 +84,13 @@ PARAMS: list[Param] = [
     Param("bend.range", "Pitchbend", "osc2", 0, 12, 2, step=1, unit="HT"),
     Param("noise.type", "Farbe", "noise", default="white", choices=("white", "pink")),
 
+    # Spielweise: poly (8 Stimmen) oder mono (eine Stimme, zuletzt gedrueckte Taste gewinnt,
+    # Loslassen springt zur noch gehaltenen zurueck). Legato (nur mono): gebundene Noten schlagen
+    # die Huellkurve nicht neu an. Glide: Tonhoehe gleitet von der letzten Note, 0 = aus.
+    Param("voice.mode", "Modus", "voice", default="poly", choices=("poly", "mono")),
+    Param("voice.legato", "Legato", "voice", default="on", choices=("off", "on"), labels=("aus", "an")),
+    Param("glide.time", "Glide", "voice", 0, 1, 0.0, unit="s"),
+
     Param("mix.osc1", "Osc 1", "mix", 0, 1, 0.6),
     Param("mix.osc2", "Osc 2", "mix", 0, 1, 0.3),
     Param("mix.noise", "Noise", "mix", 0, 1, 0.0),
@@ -154,7 +161,8 @@ def delay_from_mix(mix: float) -> float:
     return max(0.0, min(1.0, float(mix) / DELAY_MIX_MAX))
 
 GROUP_LABELS = {
-    "osc1": "Oszillator 1", "osc2": "Oszillator 2", "noise": "Noise", "mix": "Mix",
+    "osc1": "Oszillator 1", "osc2": "Oszillator 2", "noise": "Noise", "voice": "Stimmen",
+    "mix": "Mix",
     "env": "Hüllkurve (ADSR)", "filter": "Ladder-Filter", "lfo": "LFO", "fx": "Effekte",
     "looper": "Looper",
 }

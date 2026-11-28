@@ -5,6 +5,7 @@ voices.py, Effekte in fx.py:
   1. Note-/Bend-Events aus der Queue abarbeiten (thread-sicher)
   2. LFO fuer den ganzen Block berechnen
   3. Jede aktive Stimme: 2 Oszillatoren (+ Rauschen) * ADSR * Velocity
+     (Poly/Mono, Legato und Glide: voices.py)
   4. Summe durch den Tiefpass (Ladder im C-Kern, Cutoff pro Sample). Cutoff-
      Modulation: LFO und Filter-Huellkurve. Das Filter ist eins fuer alle
      Stimmen, darum folgt es der hoechsten Stimmen-Huellkurve
