@@ -37,6 +37,18 @@ from __future__ import annotations
 import bisect
 import math
 
+RUNNING = ("countin", "recording", "playing", "overdub")   # Position laeuft weiter
+# Anzeige pro Zustand: (kurz, Erklaerung). Der Browser zeigt nur, was hier steht (#74).
+STATE_TEXT = {
+    "empty": ("leer", "Leer. Record: ein Takt Vorzähler, dann Aufnahme über alle Takte. "
+                      "Play: nur Click, Rec = dazuspielen."),
+    "countin": ("Vorzähler", "Vorzähler: die Aufnahme startet auf der Eins ..."),
+    "recording": ("● Aufnahme", "Aufnahme läuft bis zum Ende der Takte, dann spielt die Schleife. "
+                                "Rec = weiter aufnehmen, Play = fertig, Stop = aus."),
+    "stopped": ("bereit", "Schleife bereit. Play spielt sie ab, Record nimmt neu auf."),
+    "playing": ("▶ läuft", "Schleife läuft. Regler wirken live mit. Rec = dazuspielen (Overdub), Stop = aus."),
+    "overdub": ("● Overdub", "Overdub: was du spielst, kommt zur Schleife dazu. Rec oder Play = fertig."),
+}
 COMMANDS = ("record", "stop", "play", "clear")   # Befehle von aussen (Web-UI, Tasten)
 BEATS_PER_BAR = 4
 MAX_BARS = 32
@@ -77,8 +89,10 @@ class Looper:
         return sum(1 for e in self.events if e[2] == "on" and e[0] < L)
 
     def info(self) -> dict:
+        short, text = STATE_TEXT[self.state]
         return {"state": self.state, "pos": round(self.pos, 4), "bars": self.bars,
-                "beats": BEATS_PER_BAR, "bpm": self.bpm, "notes": self.notes()}
+                "beats": BEATS_PER_BAR, "bpm": self.bpm, "notes": self.notes(),
+                "running": self.state in RUNNING, "label": short, "text": text}
 
     def _set(self, state: str):
         self.state = state

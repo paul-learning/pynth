@@ -1,0 +1,117 @@
+// Live-Ansicht (grosse Kacheln der aktiven Bank), Touch-Modus
+// Klassisches Skript (kein Modul): alle Dateien teilen sich einen globalen Bereich,
+// Reihenfolge siehe index.html.
+// --- Live-Ansicht ---
+let liveBankShown = null;
+const liveTiles = {};   // pid -> [{v, bar, tile}]
+function buildLive() {
+  if (!ctrl) return;
+  $('#livemsg').hidden = true;
+  const bank = ctrl.banks[ctrl.bank];
+  const lb = $('#livebank');
+  lb.textContent = `Bank ${ctrl.bank + 1}` + (bank.name ? ` · ${bank.name}` : '');
+  if (liveBankShown !== null && liveBankShown !== ctrl.bank) { lb.classList.remove('flash'); void lb.offsetWidth; lb.classList.add('flash'); }
+  liveBankShown = ctrl.bank;
+  const bb = $('#livebanks'); bb.innerHTML = '';
+  ctrl.banks.forEach((b, i) => {
+    const x = document.createElement('button'); x.textContent = i + 1;
+    x.title = `Bank ${i + 1}` + (b.name ? ` · ${b.name}` : '') + ` (${b.params.filter(Boolean).length}/8)`;
+    x.style.setProperty('--bank', `var(--b${i})`);
+    x.classList.toggle('on', i === ctrl.bank); x.onclick = () => post('/api/ctrl/bank', {bank: i});
+    bb.appendChild(x);
+  });
+  const grid = $('#liveknobs'); grid.innerHTML = '';
+  for (const k in liveTiles) delete liveTiles[k];
+  bank.params.forEach((pid, i) => {
+    const p = pid && schema[pid], t = document.createElement('div');
+    t.className = 'lk' + (p ? '' : ' empty');
+    if (!p) { t.innerHTML = `<div class="no"><span>K${i + 1}</span></div><div class="nm">frei</div>`; grid.appendChild(t); return; }
+    const pk = ctrl.takeover === 'pickup'
+      ? `<span class="pk ${ctrl.picked[i] ? 'ok' : 'no2'}">${ctrl.picked[i] ? '● greift' : '○ abholen'}</span>` : '';
+    t.innerHTML = `<div class="no"><span>K${i + 1}</span>${pk}</div>`
+      + `<div class="grp">${esc((window.groupLabels || {})[p.group] || p.group)}</div>`
+      + `<div class="nm">${esc(p.label)}</div>`
+      + (p.choices.length   // Auswahl-Regler (z.B. Wellenform): alle Optionen zeigen, gewählte markiert
+        ? `<div class="opts">${p.choices.map(c => `<span data-v="${esc(c)}">${esc(c)}</span>`).join('')}</div>`
+        : `<div class="dz"><div class="v"></div><div class="bar"><div></div></div></div>`);
+    (liveTiles[pid] = liveTiles[pid] || []).push({v: t.querySelector('.v'), bar: t.querySelector('.bar div'),
+                                                  opts: t.querySelector('.opts'), tile: t});
+    grid.appendChild(t);
+    liveTouch(t, p);
+    refreshLive(pid, true);
+  });
+}
+const hotTimers = new WeakMap();
+function refreshLive(id, quiet) {
+  const tiles = liveTiles[id], p = schema[id]; if (!tiles || !p || values[id] === undefined) return;
+  const v = values[id];
+  for (const t of tiles) {
+    if (t.opts) for (const o of t.opts.children) o.classList.toggle('on', o.dataset.v === v);
+    else { t.v.textContent = fmt(p, v); t.bar.style.width = (Math.max(0, Math.min(1, toNorm(p, v))) * 100) + '%'; }
+    if (!quiet && document.body.classList.contains('live')) {   // kurz aufleuchten, wenn sich der Wert ändert
+      t.tile.classList.add('hot'); clearTimeout(hotTimers.get(t.tile));
+      hotTimers.set(t.tile, setTimeout(() => t.tile.classList.remove('hot'), 250));
+    }
+  }
+}
+// Touch auf den Live-Kacheln (nur wenn "Touch" an ist, damit beim Spielen nichts aus Versehen verstellt wird)
+const touchOn = () => document.body.classList.contains('touch');
+function setLiveValue(p, v) { values[p.id] = v; refreshLive(p.id, true); refresh(p.id); sendParam(p.id, v); }
+function liveTouch(t, p) {
+  let lastTap = 0;
+  if (p.choices.length) {
+    for (const o of t.querySelectorAll('.opts span'))
+      o.onclick = () => { if (touchOn()) setLiveValue(p, o.dataset.v); };
+    return;
+  }
+  let drag = null;
+  t.onpointerdown = e => {
+    if (!touchOn()) return;
+    if (e.pointerType !== 'mouse' && !e.target.closest('.dz')) return;   // oben auf der Kachel: Seite scrollen
+    const now = performance.now();
+    if (now - lastTap < 300) { setLiveValue(p, p.default); lastTap = 0; return; }   // Doppeltipp = Standard
+    lastTap = now;
+    t.setPointerCapture(e.pointerId); t.classList.add('drag');
+    drag = {y: e.clientY, n: Math.max(0, Math.min(1, toNorm(schema[p.id], values[p.id])))};
+  };
+  t.onpointermove = e => {
+    if (!drag) return;
+    const range = Math.max(200, t.clientHeight * 1.5);   // ganze Kachelhöhe ~ 2/3 des Bereichs
+    const n = Math.max(0, Math.min(1, drag.n + (drag.y - e.clientY) / range));
+    setLiveValue(p, fromNorm(schema[p.id], n));
+  };
+  t.onpointerup = t.onpointercancel = () => { drag = null; t.classList.remove('drag'); };
+}
+function setTouch(on) {
+  document.body.classList.toggle('touch', on);
+  $('#touchbtn').classList.toggle('on', on);
+  $('#touchbtn').textContent = on ? '✋ Touch an' : '✋ Touch aus';
+  try { localStorage.setItem('pynthTouch', on ? '1' : ''); } catch (e) {}
+}
+$('#touchbtn').onclick = () => setTouch(!touchOn());
+try { setTouch(!!localStorage.getItem('pynthTouch')); } catch (e) { setTouch(false); }
+function setView(live) {
+  document.body.classList.toggle('live', live);
+  $('#viewbtn').textContent = live ? 'Detail-Ansicht' : 'Live-Ansicht';
+  try { localStorage.setItem('pynthView', live ? 'live' : 'detail'); } catch (e) {}
+}
+$('#bankname').onchange = e => post('/api/ctrl/bankname', {bank: +e.target.dataset.bank, name: e.target.value});
+$('#bankname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+$('#viewbtn').onclick = () => setView(!document.body.classList.contains('live'));
+// Vollbild: blendet Adress- und Navigationsleiste aus (Android, iPad, Desktop). Das iPhone kann das
+// nicht, dort die Seite über "Teilen > Zum Home-Bildschirm" ablegen, dann startet sie ohne Leisten.
+{
+  const de = document.documentElement, fsb = $('#fsbtn');
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const enter = de.requestFullscreen ? () => de.requestFullscreen({navigationUI: 'hide'})
+    : de.webkitRequestFullscreen ? () => de.webkitRequestFullscreen() : null;
+  const exit = () => (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+  if (enter && !standalone) {
+    fsb.hidden = false;
+    fsb.onclick = () => { try { const r = fsEl() ? exit() : enter(); if (r && r.catch) r.catch(() => {}); } catch (e) {} };
+    const upd = () => { fsb.textContent = fsEl() ? '✕' : '⛶'; fsb.title = fsEl() ? 'Vollbild beenden' : 'Vollbild (blendet die Browser-Leisten aus)'; };
+    document.addEventListener('fullscreenchange', upd); document.addEventListener('webkitfullscreenchange', upd);
+  }
+}
+try { setView(localStorage.getItem('pynthView') === 'live'); } catch (e) { setView(false); }

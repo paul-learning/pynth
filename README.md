@@ -414,7 +414,7 @@ deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richte
 pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
 pynth/datadir.py  Ordner für Nutzerdaten (~/pynth-data), einmaliger Umzug aus dem Repo
 tests/            pytest: Looper, Controller, Presets, Speichern, Web-Schutz, Golden-Render
-web/index.html    Web-UI
+web/index.html    Web-UI: Seite (Markup), app.css, js/*.js (klassische Skripte, ohne Build)
 presets/*.json    6 Start-Presets
 ```
 

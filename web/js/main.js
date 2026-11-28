@@ -1,0 +1,68 @@
+// Start: Zustand laden, Live-Updates (SSE), Presets, Test-Klaviatur
+// Klassisches Skript (kein Modul): alle Dateien teilen sich einen globalen Bereich,
+// Reihenfolge siehe index.html.
+async function init() {
+  const st = await (await fetch('/api/state')).json();
+  values = st.values; if (st.midi) midi = st.midi; ctrl = st.controller; window.groupLabels = st.groups;
+  if (!ctrl) $('#livemsg').hidden = false;
+  build(st); setPresets(st.presets, st.preset); setStatus(st.status); refreshMidi(); showRange();
+  if (st.looper) setLooper(st.looper);   // nach build: braucht das Schema (max. Takte)
+  const es = new EventSource('/api/events');
+  es.addEventListener('param', e => { const d = JSON.parse(e.data);
+    if (d.source === 'web' && timers[d.id]) return; values[d.id] = d.value; refresh(d.id); });
+  es.addEventListener('values', e => { const d = JSON.parse(e.data); values = d.values;
+    for (const id in values) refresh(id); setPresets([...$('#presets').options].slice(1).map(o => o.value), d.preset); });
+  es.addEventListener('schema', e => applySchema(JSON.parse(e.data)));
+  es.addEventListener('presets', e => { const d = JSON.parse(e.data); setPresets(d.presets, d.preset); });
+  es.addEventListener('midi', e => { midi = JSON.parse(e.data); refreshMidi(); });
+  es.addEventListener('midilast', e => { midi.last = JSON.parse(e.data); refreshMidi(); });
+  es.addEventListener('controller', e => { ctrl = JSON.parse(e.data); buildCtrl(); refreshMidi(); });
+  es.addEventListener('midiraw', e => { (midi.log = midi.log || []).push(JSON.parse(e.data));
+    if (midi.log.length > 40) midi.log.shift();
+    const el = $('#midilog'); el.textContent = midi.log.join('\n'); el.scrollTop = el.scrollHeight; });
+  es.addEventListener('looper', e => setLooper(JSON.parse(e.data)));
+  es.addEventListener('status', e => setStatus(JSON.parse(e.data)));
+  es.addEventListener('wifi', e => setWifi(JSON.parse(e.data)));
+  es.addEventListener('system', e => showSystem(JSON.parse(e.data)));
+  es.addEventListener('update', e => showUpdate(JSON.parse(e.data)));
+  let lost = false;
+  es.onerror = () => { lost = true; $('#status').textContent = 'Verbindung weg - versuche neu ...'; };
+  es.onopen = () => { if (lost) location.reload(); };   // z.B. nach Neustart/Update: alles frisch laden
+}
+
+$('#presets').onchange = e => { if (e.target.value) post('/api/preset/load', {name: e.target.value}); };
+$('#save').onclick = () => post('/api/preset/save', {name: $('#pname').value || 'Unbenannt'});
+$('#del').onclick = () => { const n = $('#presets').value || $('#pname').value; if (n) post('/api/preset/delete', {name: n}); };
+$('#panic').onclick = () => post('/api/panic');
+
+// --- Test-Klaviatur (Maus/Touch + Computertastatur) ---
+let octave = 4; const held = new Set();
+const noteOn = n => { if (held.has(n)) return; held.add(n); post('/api/note', {note:n, velocity:100, on:true});
+                      const k = document.querySelector(`.key[data-n="${n}"]`); if (k) k.classList.add('down'); };
+const noteOff = n => { if (!held.delete(n)) return; post('/api/note', {note:n, on:false});
+                       const k = document.querySelector(`.key[data-n="${n}"]`); if (k) k.classList.remove('down'); };
+function buildKb() {
+  const kb = $('#kb'); kb.innerHTML = ''; $('#octlbl').textContent = 'C' + octave;
+  const start = 12 * (octave + 1), whites = [0,2,4,5,7,9,11], W = 100 / 15;
+  let wi = 0;
+  for (let i = 0; i < 25; i++) {
+    const n = start + i, pc = i % 12, white = whites.includes(pc);
+    const k = document.createElement('div'); k.className = 'key ' + (white ? 'w' : 'b'); k.dataset.n = n;
+    if (white) { k.style.left = (wi * W) + '%'; k.style.width = W + '%'; wi++; }
+    else { k.style.left = (wi * W - W * 0.3) + '%'; k.style.width = (W * 0.6) + '%'; }
+    k.onpointerdown = e => { k.setPointerCapture(e.pointerId); noteOn(n); };
+    k.onpointerup = k.onpointercancel = () => noteOff(n);
+    kb.appendChild(k);
+  }
+}
+const keymap = 'awsedftgzhujkol';   // deutsches Layout (Z statt Y)
+document.addEventListener('keydown', e => {
+  if (e.repeat || e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  const i = keymap.indexOf(e.key.toLowerCase()); if (i >= 0) noteOn(12 * (octave + 1) + i);
+});
+document.addEventListener('keyup', e => {
+  const i = keymap.indexOf(e.key.toLowerCase()); if (i >= 0) noteOff(12 * (octave + 1) + i);
+});
+$('#octdn').onclick = () => { if (octave > 1) { octave--; buildKb(); } };
+$('#octup').onclick = () => { if (octave < 7) { octave++; buildKb(); } };
+buildKb(); init();

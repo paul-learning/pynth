@@ -142,6 +142,7 @@ class Controller:
                                "next_bank": self.config["next_bank"],
                                "transport": self.config["transport"],
                                "takeover": self.config["takeover"],
+                               "transport_labels": list(TRANSPORT_LABELS),
                                "learn": list(self.learn_slot) if self.learn_slot else None,
                                "wizard": self.wizard})
 

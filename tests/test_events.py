@@ -45,7 +45,7 @@ def test_paramstore_publishes_on_bus():
 
 
 def test_browser_listens_to_exactly_the_known_events():
-    html = (ROOT / "web" / "index.html").read_text()
+    html = "".join(f.read_text() for f in (ROOT / "web" / "js").glob("*.js"))
     heard = set(re.findall(r"es\.addEventListener\('(\w+)'", html))
     assert heard == events.NAMES
 
