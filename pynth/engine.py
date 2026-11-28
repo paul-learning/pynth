@@ -8,7 +8,12 @@ Ablauf pro Audio-Block (z.B. 8192 Samples):
      in Teilbloecken). Cutoff-Modulation: LFO und Filter-Huellkurve. Das Filter
      ist eins fuer alle Stimmen, darum folgt es der hoechsten Stimmen-Huellkurve
      (paraphon: jeder neue Anschlag oeffnet es wieder).
-  5. Master-Lautstaerke (gerampt), Delay, Hall, Soft-Clip
+  5. Waerme (sanfte Saettigung), Master-Lautstaerke (gerampt), Delay, Hall, Soft-Clip
+
+Analog (fx.analog, 0 = exakt digital wie frueher): jede Stimme ist minimal
+verstimmt und driftet langsam, Oszillatoren laufen frei (zufaellige Phase beim
+Anschlag), die Attack laeuft als RC-Ladekurve und die Summe wird leicht
+asymmetrisch gesaettigt (geradzahlige Obertoene) mit sanftem Hoehenabfall.
 
 Alle Phasen (Oszillatoren, LFO) laufen ueber Blockgrenzen weiter, Filter und
 Effekte behalten ihren Zustand -> keine Knackser zwischen Bloecken.
@@ -46,6 +51,15 @@ EXP_K = 6.9   # exp(-6.9) ~ -60 dB: Decay/Release sind "fertig" nach der eingest
 SPLIT_GRID = 32           # Schleifen-Noten landen auf 32 Samples (0,7 ms) genau statt auf dem Blockanfang
 CLICK_GAIN = 0.5          # Click-Lautstaerke 1 -> Spitze 0,5 (betonte Eins), andere Schlaege leiser
 CLICK_S = 0.03            # Dauer eines Clicks
+# Analog-Paket (alles skaliert mit fx.analog 0..1)
+SPREAD_CT = 4.0           # feste Streuung pro Stimme/Oszillator (Std.-Abw. in Cent bei analog 1)
+DRIFT_CT = 3.0            # langsames Wandern der Tonhoehe (Std.-Abw. in Cent bei analog 1)
+DRIFT_TAU = 1.5           # Zeitkonstante der Drift in s (deutlich unter 1 Hz)
+ATK_RC = math.log(1.3 / 0.3)   # Attack laedt gegen 1,3 und erreicht 1 bei t = a (wie _kernel.c)
+WARM_DRIVE = 1.0          # Waerme: Vorverstaerkung in die Kennlinie bei analog 1 (+6 dB)
+WARM_BIAS = 0.2           # Asymmetrie -> geradzahlige Obertoene wie bei Roehre/Band
+WARM_LP_HZ = (20000.0, 12000.0)   # sanfter Hoehenabfall: Einpol-Tiefpass bei analog 0..1
+DC_HZ = 8.0               # Gleichanteil der asymmetrischen Kennlinie herausfiltern
 
 
 def _click_sound(sr: int, freq: float, amp: float) -> np.ndarray:
@@ -56,9 +70,10 @@ def _click_sound(sr: int, freq: float, amp: float) -> np.ndarray:
 
 class Voice:
     __slots__ = ("active", "note", "vel", "phase1", "phase2", "t", "start_level",
-                 "released", "t_rel", "rel_level", "age", "held_by_pedal", "src")
+                 "released", "t_rel", "rel_level", "age", "held_by_pedal", "src", "idx")
 
-    def __init__(self):
+    def __init__(self, idx: int = 0):
+        self.idx = idx          # fester Platz: eigene Streuung/Drift wie ein Bauteil
         self.active = False
         self.note = -1
         self.vel = 0.0
@@ -74,11 +89,20 @@ class Voice:
         self.src = 0            # 0 = live gespielt, 1 = Looper (eigene Stimmen, stoeren sich nicht)
 
 
-def _gated_env(t: np.ndarray, start: float, a: float, d: float, s: float) -> np.ndarray:
-    """Attack (linear ab start_level) -> Decay (exponentiell auf Sustain)."""
+def _attack_curve(analog: float) -> float:
+    """0 = lineare Attack, 1 = analoge RC-Kurve. Ab analog 0,5 voll analog."""
+    return min(1.0, 2.0 * analog)
+
+
+def _gated_env(t: np.ndarray, start: float, a: float, d: float, s: float,
+               curve: float = 0.0) -> np.ndarray:
+    """Attack (ab start_level, linear oder RC-Kurve) -> Decay (exponentiell auf Sustain)."""
     env = np.empty_like(t)
     m = t < a
-    env[m] = start + (1.0 - start) * (t[m] / a)
+    x = t[m] / a
+    if curve > 0:
+        x = x + curve * ((1.0 - np.exp(-ATK_RC * x)) / (1.0 - math.exp(-ATK_RC)) - x)
+    env[m] = start + (1.0 - start) * x
     m = ~m
     env[m] = s + (1.0 - s) * np.exp(-EXP_K * (t[m] - a) / d)
     return env
@@ -88,7 +112,7 @@ class Engine:
     def __init__(self, params: ParamStore, samplerate: int = 44100):
         self.params = params
         self.sr = samplerate
-        self.voices = [Voice() for _ in range(MAX_VOICES)]
+        self.voices = [Voice(i) for i in range(MAX_VOICES)]
         self.events: queue.SimpleQueue = queue.SimpleQueue()
         self.bend = 0.0
         self.bend_now = 0.0       # Pitchbend am Ende des letzten Blocks (fuer weichen Verlauf)
@@ -105,6 +129,13 @@ class Engine:
         self.delay = dsp.FeedbackLine(int(1.6 * samplerate))
         self.reverb = dsp.Reverb(samplerate)
         self.rng = np.random.default_rng()
+        # Analog: Streuung (fest) und Drift (wandert) pro Stimme und Oszillator, in Einheiten
+        self.spread = self.rng.standard_normal((MAX_VOICES, 2))
+        self.drift = self.rng.standard_normal((MAX_VOICES, 2))
+        self.detune_prev = np.ones((MAX_VOICES, 2))   # Faktor am Ende des letzten Stuecks
+        self.warm_dc = np.zeros(1)
+        self.warm_lp = np.zeros(1)
+        self._warm_coef: tuple | None = None
         self.pink_zi = np.zeros(3)
         self._age = 0
         self._ramp_cache: dict[int, np.ndarray] = {}
@@ -145,7 +176,8 @@ class Engine:
         if v.released:
             return v.rel_level * math.exp(-EXP_K * v.t_rel / (p["env.release"] * sr))
         return float(_gated_env(np.array([float(v.t)]), v.start_level,
-                                p["env.attack"] * sr, p["env.decay"] * sr, p["env.sustain"])[0])
+                                p["env.attack"] * sr, p["env.decay"] * sr, p["env.sustain"],
+                                _attack_curve(p.get("fx.analog", 0.0)))[0])
 
     def _release(self, v: Voice, p):
         v.rel_level = self._level(v, p)
@@ -191,7 +223,10 @@ class Engine:
             v = self._alloc(note, p, src)
             v.start_level = self._level(v, p)       # Start ab aktuellem Pegel: kein Klick
             if not v.active:
-                v.phase1 = v.phase2 = 0.0
+                if p.get("fx.analog", 0.0) > 0:     # frei laufend: jeder Anschlag trifft eine andere Phase
+                    v.phase1, v.phase2 = (float(x) for x in self.rng.random(2))
+                else:
+                    v.phase1 = v.phase2 = 0.0
             v.vel = (1.0 - VELOCITY_SENS) + VELOCITY_SENS * (val / 127.0)
             v.note, v.t, v.released, v.held_by_pedal, v.src = note, 0, False, False, src
             v.active = True
@@ -247,7 +282,7 @@ class Engine:
             if v.t_rel >= r:
                 v.active = False
         else:
-            env = _gated_env(v.t + ramp, v.start_level, a, d, s)
+            env = _gated_env(v.t + ramp, v.start_level, a, d, s, _attack_curve(p.get("fx.analog", 0.0)))
             v.t += n
         return env * v.vel
 
@@ -264,6 +299,7 @@ class Engine:
             attr = f"phase{k}"
             phase = np.array([getattr(v, attr) for v in voices])
             inc = 440.0 * 2.0 ** ((semis + 12 * p[octave_key] + extra) / 12.0) / sr
+            inc = inc * self.detune_prev[[v.idx for v in voices], k - 1]
             if level > 0:
                 sig, phase = self._render_osc(p[f"osc{k}.wave"], inc, phase, ramp, pitch_mod)
                 osc += level * sig
@@ -275,9 +311,14 @@ class Engine:
         vel = np.array([v.vel for v in voices])
         return (osc * env).sum(axis=0), env.sum(axis=0), (env / vel[:, None]).max(axis=0)
 
-    def _render_voices_c(self, voices, p, n, pitch_mod, want_envmax=False):
-        """Wie _render_voices, aber die Schleife pro Sample laeuft im C-Kern."""
+    def _render_voices_c(self, voices, p, n, pitch_mod, want_envmax=False, det0=None):
+        """Wie _render_voices, aber die Schleife pro Sample laeuft im C-Kern.
+        det0: Drift-Faktoren am Anfang des Stuecks (Ende = self.detune_prev)."""
         sr = self.sr
+        curve = _attack_curve(p.get("fx.analog", 0.0))
+        det1 = self.detune_prev
+        if det0 is None:
+            det0 = det1
         a, d, s = p["env.attack"] * sr, p["env.decay"] * sr, p["env.sustain"]
         r = p["env.release"] * sr
         w1, w2 = fast.WAVE_ID.get(p["osc1.wave"], 0), fast.WAVE_ID.get(p["osc2.wave"], 0)
@@ -288,10 +329,13 @@ class Engine:
         vp, ph = [], []
         for v in voices:
             semi = v.note - 69
-            vp += (w1, min(k * 2.0 ** ((semi + o1) / 12.0), 0.45), l1,
-                   w2, min(k * 2.0 ** ((semi + o2) / 12.0), 0.45), l2,
+            f1, f2 = k * 2.0 ** ((semi + o1) / 12.0), k * 2.0 ** ((semi + o2) / 12.0)
+            i = v.idx
+            vp += (w1, min(f1 * det0[i, 0], 0.45), l1,
+                   w2, min(f2 * det0[i, 1], 0.45), l2,
                    1.0 if v.released else 0.0, v.t_rel if v.released else v.t,
-                   v.start_level, a, d, s, v.rel_level, r, v.vel, 0.0)
+                   v.start_level, a, d, s, v.rel_level, r, v.vel, curve,
+                   min(f1 * det1[i, 0], 0.45), min(f2 * det1[i, 1], 0.45))
             ph += (v.phase1, v.phase2)
         vp = np.array(vp)
         ph = np.array(ph)
@@ -389,6 +433,19 @@ class Engine:
             bend = 2.0 ** ((b0 + (b1 - b0) * (ramp + 1.0) / n) * p["bend.range"] / 12.0)
             pitch_mod = bend if pitch_mod is None else pitch_mod * bend
 
+        # Analog-Drift: Ornstein-Uhlenbeck-Prozess pro Stimme/Oszillator (glattes,
+        # langsames Zufallswandern), dazu die feste Streuung. Im C-Kern gleitet die
+        # Tonhoehe ueber das Stueck vom alten zum neuen Wert.
+        det0 = self.detune_prev
+        analog = p.get("fx.analog", 0.0)
+        if analog > 0:
+            c = math.exp(-n / (DRIFT_TAU * sr))
+            self.drift = self.drift * c + math.sqrt(1.0 - c * c) * self.rng.standard_normal((MAX_VOICES, 2))
+            cents = analog * (SPREAD_CT * self.spread + DRIFT_CT * self.drift)
+            self.detune_prev = 2.0 ** (cents / 1200.0)
+        elif det0[0, 0] != 1.0:
+            self.detune_prev = np.ones((MAX_VOICES, 2))
+
         # Stimmen. Noise wird nur einmal pro Block erzeugt und mit der Summe der
         # Huellkurven multipliziert (klingt gleich, kostet nur einen Bruchteil).
         active = [v for v in self.voices if v.active]
@@ -397,7 +454,7 @@ class Engine:
         use_fenv = bool(amt0 or amt1) and bool(active)
         env_max = None
         if active and fast.lib is not None:
-            mix, env_sum, env_max = self._render_voices_c(active, p, n, pitch_mod, use_fenv)
+            mix, env_sum, env_max = self._render_voices_c(active, p, n, pitch_mod, use_fenv, det0)
         elif active:
             mix, env_sum, env_max = self._render_voices(active, p, n, ramp, pitch_mod)
         else:
@@ -467,8 +524,32 @@ class Engine:
         self.filter_zi = zi
         return out
 
+    def _warmth(self, x, amt):
+        """Sanfte, leicht asymmetrische Saettigung (Roehre/Band) mit Pegelausgleich:
+        leise Signale bleiben gleich laut, laute werden weich gerundet und bekommen
+        geradzahlige Obertoene. Danach Gleichanteil weg und sanfter Hoehenabfall."""
+        g = 1.0 + WARM_DRIVE * amt
+        b = WARM_BIAS * amt
+        tb = math.tanh(b)
+        y = (np.tanh(x * g + b) - tb) * (1.0 / (g * (1.0 - tb * tb)))
+        if self._warm_coef is None or self._warm_coef[0] != amt:
+            sr = self.sr
+            r = math.exp(-2.0 * math.pi * DC_HZ / sr)
+            fc = WARM_LP_HZ[0] + (WARM_LP_HZ[1] - WARM_LP_HZ[0]) * amt
+            c = math.exp(-2.0 * math.pi * min(fc, 0.45 * sr) / sr)
+            self._warm_coef = (amt, (np.array([1.0, -1.0]), np.array([1.0, -r])),
+                               (np.array([1.0 - c]), np.array([1.0, -c])))
+        _, dc, lp = self._warm_coef
+        y, self.warm_dc = lfilter(*dc, y, zi=self.warm_dc)
+        y, self.warm_lp = lfilter(*lp, y, zi=self.warm_lp)
+        return y
+
     def _post(self, out, p, n, ramp, lfo, target, depth):
         sr = self.sr
+
+        analog = p.get("fx.analog", 0.0)
+        if analog > 0:
+            out = self._warmth(out, analog)
 
         # Master-Lautstaerke (gerampt gegen Zipper) + Tremolo
         vol = p["master.volume"]

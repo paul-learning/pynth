@@ -35,6 +35,12 @@ Polyphoner Subtraktiv-Synth in Python (numpy/scipy), spielbar per MIDI-Keyboard
   Pi viel CPU. **Env Amount** (−1…+1 = ±4 Oktaven) lässt die Amp-Hüllkurve auch den
   Cutoff bewegen. Weil es ein Filter für alle ist, folgt es der höchsten Stimmen-Hüllkurve:
   jeder neue Anschlag öffnet es wieder. Eine eigene Filter-ADSR gibt es bewusst nicht.
+* **Analog** (Effekte, Standard 0,5, 0 = rein digital wie früher): jede Stimme ist
+  minimal verstimmt (feste Streuung) und driftet langsam (< 1 Hz, wenige Cent),
+  Oszillatoren laufen frei (jeder Anschlag trifft eine andere Phase), die Attack steigt
+  wie ein Kondensator (RC-Kurve gegen 1,3) und die Summe wird vor Master/Delay/Hall leicht
+  asymmetrisch gesättigt (geradzahlige Obertöne, Pegelausgleich, sanfter Höhenabfall).
+  Kostet kaum CPU. Presets ohne den Wert bekommen 0,5.
 * **Delay**: zwei Regler. „Delay Zeit“ und „Delay“, der Mix und Feedback gemeinsam
   hochdreht (0 = aus, 1 = Mix 0,6 / Feedback 0,85). Alte Presets, `state.json`,
   MIDI-Map und Controller-Bänke mit „Delay Mix“ werden beim Laden übernommen.
