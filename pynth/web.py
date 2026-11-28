@@ -53,6 +53,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import events
 from .params import GROUP_LABELS
 
 log = logging.getLogger("pynth.web")
@@ -116,16 +117,16 @@ class App:
         self.web_dir = Path(web_dir)
         self.audio_info = audio_info
         from .wifi import Wifi
-        self.wifi = Wifi(on_change=lambda st: params.broadcast("wifi", st))
+        self.wifi = Wifi(on_change=lambda st: params.bus.publish(events.WIFI, st))
         from .diag import Diag
-        self.diag = Diag(engine, subscribers=lambda: len(params._subs))
+        self.diag = Diag(engine, subscribers=params.bus.count)
         from .system import System
 
         def before_shutdown():
             engine.panic()
             if save_state:
                 save_state()
-        self.system = System(params.broadcast, before_shutdown, repo, pin_file)
+        self.system = System(params.bus.publish, before_shutdown, repo, pin_file)
 
     def state(self) -> dict:
         return {
@@ -230,19 +231,19 @@ def make_handler(app: App):
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "keep-alive")
             self.end_headers()
-            q = app.params.subscribe()
+            sub = app.params.bus.subscribe()
             try:
-                while True:
+                while not sub.dropped:             # Queue voll gelaufen: trennen, Browser laedt neu
                     try:
-                        event, data = q.get(timeout=1.0)
+                        event, data = sub.get(timeout=1.0)
                     except queue.Empty:
-                        event, data = "status", app.status()
+                        event, data = events.STATUS, app.status()
                     self.wfile.write(f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
             finally:
-                app.params.unsubscribe(q)
+                app.params.bus.unsubscribe(sub)
                 self.close_connection = True
 
         def do_POST(self):
@@ -275,11 +276,11 @@ def make_handler(app: App):
                     name = str(data["name"]).strip()[:60] or "Unbenannt"
                     app.presets.save(name, p.values)
                     p.preset_name = name
-                    p.broadcast("presets", {"presets": app.presets.list(), "preset": name})
+                    p.bus.publish(events.PRESETS, {"presets": app.presets.list(), "preset": name})
                     return self._json({"ok": True})
                 if path == "/api/preset/delete":
                     ok = app.presets.delete(data["name"])
-                    p.broadcast("presets", {"presets": app.presets.list(), "preset": p.preset_name})
+                    p.bus.publish(events.PRESETS, {"presets": app.presets.list(), "preset": p.preset_name})
                     return self._json({"ok": ok})
                 if path == "/api/midi/learn" and app.midi:
                     if app.controller and data.get("id"):

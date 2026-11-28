@@ -14,6 +14,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from . import events
 from .params import RENAMED_CONTROLS as RENAMED
 from .storage import load_json, save_json
 
@@ -104,10 +105,10 @@ class MidiManager:
         line = (f"{time.strftime('%H:%M:%S')}  {port[:20]}  "
                 + (f"Kanal {ch + 1:2d}  " if ch is not None else "") + f"{typ} {rest}")
         self.log.append(line)
-        self.params.broadcast("midiraw", line)
+        self.params.bus.publish(events.MIDIRAW, line)
 
     def _announce(self):
-        self.params.broadcast("midi", self.info())
+        self.params.bus.publish(events.MIDI, self.info())
 
     def _show(self, text: str, hold: float = 0.0):
         """Letzte MIDI-Nachricht in der Web-UI anzeigen (max. ~10x pro Sekunde).
@@ -120,7 +121,7 @@ class MidiManager:
         self.last_message = text
         if hold or now - self._last_shown > 0.1:
             self._last_shown = now
-            self.params.broadcast("midilast", text)
+            self.params.bus.publish(events.MIDILAST, text)
 
     # ----------------------------- Eingang -----------------------------
     def _on_message(self, msg, port: str = ""):

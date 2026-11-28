@@ -13,6 +13,7 @@ controller.json (Nutzerdaten, nicht im Repo). Fehlt die Datei, gelten die Defaul
 from __future__ import annotations
 
 import copy
+from . import events
 from .params import RENAMED_CONTROLS as RENAMED
 from .storage import load_json, save_json
 import logging
@@ -129,7 +130,7 @@ class Controller:
                 "wizard": self.wizard}
 
     def _announce(self):
-        self.params.broadcast("controller", self.info())
+        self.params.bus.publish(events.CONTROLLER, self.info())
 
     # ----------------------------- Aktionen (Web) -----------------------------
     def set_bank(self, i: int):

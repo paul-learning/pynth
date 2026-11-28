@@ -26,7 +26,7 @@ import time
 
 import numpy as np
 
-from . import dsp, fast
+from . import dsp, events, fast
 from .dsp import lfilter
 from .looper import Looper
 from .params import ParamStore, delay_mix_feedback
@@ -136,7 +136,7 @@ class Engine:
         self.pink_zi = np.zeros(3)
         self._age = 0
         self._ramp_cache: dict[int, np.ndarray] = {}
-        self.looper = Looper(samplerate, notify=lambda info: params.broadcast("looper", info))
+        self.looper = Looper(samplerate, notify=lambda info: params.bus.publish(events.LOOPER, info))
         self._click_snd = (_click_sound(samplerate, 1000.0, 0.6), _click_sound(samplerate, 1600.0, 1.0))
         self._click_tail: list = []
         self.stats = {"load": 0.0, "voices": 0, "peak": 0.0, "blocks": 0, "underruns": 0,
