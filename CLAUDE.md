@@ -38,3 +38,4 @@ Ab und zu (etwa alle 20 bis 30 Feature-PRs) `.claude/agents/architecture-reviewe
 ## Review-Lehren
 Eine Zeile pro wiederkehrender Fehlerart, max. 50 Zeilen.
 - Web-UI geaendert: einmal im Browser laden (Playwright) und Konsolenfehler pruefen; pytest sieht JS-Laufzeitfehler nicht (z.B. Wert vom Server benutzt, bevor `build` das Schema kennt).
+- Audio-Thread: eine Exception bricht nur den Block ab (Log, Stille), ein verlorenes Note-Off haengt dann. Neue Noten-Pfade mit einem Engine-Test durchspielen, auch Loslassen/Umschalten mitten in einer Note.
