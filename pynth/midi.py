@@ -45,10 +45,8 @@ class MidiManager:
         self._last_raw: dict[str, float] = {}
         self._stop = threading.Event()
         self._load_map()
-        if controller is not None:
-            controller.on_learned = self._forget_spec
 
-    def _forget_spec(self, spec: str):
+    def forget_spec(self, spec: str):
         """Eingang wurde als Controller-Knob/Pad gelernt -> alte Direkt-Belegung (L) loeschen,
         sonst steuert ein Knopf je nach Weg mal das eine, mal das andere."""
         kind, _, key = spec.partition(":")

@@ -26,7 +26,7 @@ import time
 
 import numpy as np
 
-from . import dsp, events, fast
+from . import dsp, fast
 from .dsp import lfilter
 from .looper import Looper
 from .params import ParamStore, delay_mix_feedback
@@ -136,7 +136,7 @@ class Engine:
         self.pink_zi = np.zeros(3)
         self._age = 0
         self._ramp_cache: dict[int, np.ndarray] = {}
-        self.looper = Looper(samplerate, notify=lambda info: params.bus.publish(events.LOOPER, info))
+        self.looper = Looper(samplerate)       # looper.notify setzt app.py
         self._click_snd = (_click_sound(samplerate, 1000.0, 0.6), _click_sound(samplerate, 1600.0, 1.0))
         self._click_tail: list = []
         self.stats = {"load": 0.0, "voices": 0, "peak": 0.0, "blocks": 0, "underruns": 0,
@@ -162,9 +162,14 @@ class Engine:
     def panic(self):
         self.events.put(("panic", 0, 0))
 
-    def looper_cmd(self, cmd: str):
-        """"record" | "stop" | "play" | "clear" (wird im Audio-Thread ausgefuehrt)"""
-        self.events.put(("loop", cmd, 0))
+    def looper_cmd(self, cmd: str, source: str = "midi"):
+        """"record" | "stop" | "play" | "clear" (wird im Audio-Thread ausgefuehrt),
+        "bar_add" | "bar_remove": Schleife einen Takt laenger/kuerzer (sofort, ueber den Regler)."""
+        if cmd in ("bar_add", "bar_remove"):
+            bars = self.params.values["looper.bars"] + (1 if cmd == "bar_add" else -1)
+            self.params.set("looper.bars", bars, source=source)
+        else:
+            self.events.put(("loop", cmd, 0))
 
     # ---------------------------- Voice-Handling ----------------------------
     def _level(self, v: Voice, p) -> float:

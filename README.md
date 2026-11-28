@@ -396,8 +396,10 @@ Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
 ## Dateien
 
 ```
-pynth/params.py   Parametermodell + Live-Event-Verteilung
-pynth/dsp.py      Oszillatoren, LFO, Biquad, Delay-/Comb-/Allpass-Linien, Hall
+pynth/app.py      baut alles zusammen und verdrahtet es (einziger Ort dafür), Hauptschleife
+pynth/params.py   Parametermodell
+pynth/events.py   Event-Bus für Live-Meldungen an die Browser, alle Event-Namen
+pynth/dsp.py      LFO, IIR-Filter, Delay-/Comb-/Allpass-Linien, Hall
 pynth/engine.py   Voices, ADSR, Noise, Signalkette
 pynth/midi.py     MIDI-Eingang, Hotplug, CC-Mapping, Learn
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten

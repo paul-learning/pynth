@@ -8,7 +8,8 @@ import pytest
 from pynth.engine import Engine
 from pynth.params import ParamStore
 from pynth.presets import PresetStore
-from pynth.web import App, host_allowed, serve
+from pynth.app import build_web
+from pynth.web import host_allowed, serve
 
 ALLOWED = {"pynth.local", "pynth.home", "localhost"}
 
@@ -26,8 +27,8 @@ def test_host_allowed(host, ok):
 @pytest.fixture
 def server(tmp_path):
     params = ParamStore()
-    app = App(params, Engine(params, 44100), PresetStore(tmp_path / "presets"), None,
-              tmp_path, {"audio": "aus"}, pin_file=tmp_path / "pin.json")
+    app = build_web(params.bus, params, Engine(params, 44100), PresetStore(tmp_path / "presets"), None,
+                    None, {"audio": "aus"}, tmp_path / "pin.json", web_dir=tmp_path)
     httpd = serve(app, "127.0.0.1", 0)
     yield params, f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()

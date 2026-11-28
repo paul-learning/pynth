@@ -108,25 +108,16 @@ def host_allowed(value: str | None, allowed: set[str]) -> bool:
 
 
 class App:
-    def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller=None,
-                 save_state=None, repo: Path | None = None, pin_file: Path | None = None,
-                 allow_hosts=()):
+    """Was die HTTP-Handler brauchen. Gebaut und verdrahtet in app.py (build_web)."""
+
+    def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
+                 wifi, system, diag, allow_hosts=()):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
         self.web_dir = Path(web_dir)
         self.audio_info = audio_info
-        from .wifi import Wifi
-        self.wifi = Wifi(on_change=lambda st: params.bus.publish(events.WIFI, st))
-        from .diag import Diag
-        self.diag = Diag(engine, subscribers=params.bus.count)
-        from .system import System
-
-        def before_shutdown():
-            engine.panic()
-            if save_state:
-                save_state()
-        self.system = System(params.bus.publish, before_shutdown, repo, pin_file)
+        self.wifi, self.system, self.diag = wifi, system, diag
 
     def state(self) -> dict:
         return {
@@ -333,7 +324,7 @@ def make_handler(app: App):
                     cmd = str(data.get("cmd"))
                     if cmd not in ("record", "stop", "play", "clear"):
                         return self._json({"error": "cmd"}, 400)
-                    app.engine.looper_cmd(cmd)
+                    app.engine.looper_cmd(cmd, source="web")
                     return self._json({"ok": True})
                 if path == "/api/range":
                     ok = p.set_range(data["id"], data["min"], data["max"])

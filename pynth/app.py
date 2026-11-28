@@ -1,0 +1,227 @@
+"""Baut pynth zusammen: der einzige Ort, an dem Objekte erzeugt und verbunden werden.
+
+  build(args)  Objekte bauen und verdrahten (Bus, Regler, Engine, Controller, MIDI)
+  run(app)     Audio, MIDI und Web-UI starten, Zustand alle 5 s sichern, sauber beenden
+
+Ein neues Feature bekommt sein eigenes Modul und wird hier mit einer Zeile verdrahtet
+(Callbacks, Events); `__main__`, `midi.py` und `web.py` bleiben davon unberuehrt.
+`__main__.py` ist nur noch Kommandozeile.
+"""
+from __future__ import annotations
+
+import gc
+import logging
+import os
+import signal
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import events
+from .datadir import default_dir, prepare
+from .engine import Engine
+from .events import EventBus
+from .params import ParamStore
+from .presets import PresetStore, flatten, nest
+from .storage import load_json, save_json
+
+ROOT = Path(__file__).resolve().parent.parent
+log = logging.getLogger("pynth")
+
+
+@dataclass
+class App:
+    args: object
+    data: Path                       # Nutzerdaten (~/pynth-data)
+    bus: EventBus
+    params: ParamStore
+    presets: PresetStore
+    engine: Engine
+    controller: object
+    midi: object = None              # MidiManager oder None (--no-midi)
+    audio_info: dict = field(default_factory=dict)
+
+    @property
+    def state_file(self) -> Path:
+        return self.data / "state.json"
+
+    def save_state(self):
+        save_state(self.state_file, self.params)
+
+
+# ------------------------------ Zustand ------------------------------------
+def save_state(state_file, params):
+    try:
+        st = nest(params.values, params.preset_name)
+        st["ranges"] = params.ranges()                 # z.B. eingestellter BPM-Bereich
+        save_json(state_file, st)
+    except OSError as e:
+        log.warning("Kann %s nicht schreiben: %s", state_file, e)
+
+
+def load_params(args, bus: EventBus | None = None):
+    """Nutzerdaten-Ordner, Presets und Regler mit dem letzten Zustand (oder --preset)."""
+    data = prepare(args.data or default_dir(), ROOT)
+    log.info("Nutzerdaten: %s", data)
+    presets = PresetStore(data / "presets", builtin=ROOT / "presets")
+    params = ParamStore(bus)
+    if args.preset:
+        params.load_flat(presets.load(args.preset), args.preset)
+    else:                                              # letzter Zustand vor dem Neustart
+        st = load_json(data / "state.json")
+        if isinstance(st, dict):
+            for pid, r in (st.pop("ranges", None) or {}).items():
+                try:
+                    params.set_range(pid, *r)
+                except (TypeError, ValueError):
+                    pass
+            params.load_flat(flatten(st), st.get("name", "Init"))
+    params.dirty = False
+    return data, presets, params
+
+
+# ------------------------------ Verdrahtung --------------------------------
+def build(args) -> App:
+    bus = EventBus()
+    data, presets, params = load_params(args, bus)
+    engine = Engine(params, args.samplerate)
+    engine.looper.notify = lambda info: bus.publish(events.LOOPER, info)
+
+    from .controller import Controller
+    controller = Controller(params, data / "controller.json")
+    controller.on_transport = engine.looper_cmd        # Record/Stop/Play, Vor/Zurueck = Takt +/-
+    midi = None
+    if not args.no_midi:
+        from .midi import MidiManager
+        midi = MidiManager(engine, params, data / "midi_map.json", controller)
+        controller.on_learned = midi.forget_spec       # als Knob gelernt: alte Direkt-Belegung weg
+
+    audio_info = {"samplerate": args.samplerate, "blocksize": args.blocksize,
+                  "latency_ms": round(args.blocksize / args.samplerate * 1000), "audio": "aus"}
+    return App(args, data, bus, params, presets, engine, controller, midi, audio_info)
+
+
+def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
+              save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT):
+    """Web-UI samt WLAN, System und Diagnose (auch fuer tests/test_web.py)."""
+    from .diag import Diag
+    from .system import System
+    from .web import App as WebApp
+    from .wifi import Wifi
+
+    def before_shutdown():
+        engine.panic()
+        if save_state:
+            save_state()
+    wifi = Wifi(on_change=lambda st: bus.publish(events.WIFI, st))
+    system = System(bus.publish, before_shutdown, repo, pin_file)
+    diag = Diag(engine, subscribers=bus.count)
+    return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, diag,
+                  allow_hosts=allow_hosts)
+
+
+# ------------------------------ Laufen -------------------------------------
+def import_sounddevice():
+    os.environ.setdefault("SOUNDDEVICE_BACKEND", "alsa")   # wie im funktionierenden Setup
+    import sounddevice as sd
+    return sd
+
+
+def make_realtime(prio: int):
+    """Audio-Thread auf SCHED_FIFO setzen, damit Web/MIDI/WLAN ihn nicht ausbremsen.
+    Braucht LimitRTPRIO im systemd-Dienst oder die Gruppe audio mit rtprio."""
+    try:
+        os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(prio))   # 0 = dieser Thread
+        log.info("Audio-Thread laeuft mit Echtzeit-Prioritaet %d", prio)
+    except (PermissionError, OSError, AttributeError) as e:
+        log.warning("Keine Echtzeit-Prioritaet fuer Audio (%s). Dienst-Datei neu kopieren, "
+                    "siehe README 'Latenz'", e)
+
+
+def start_audio(app: App, log_startup):
+    """Soundkarte starten (oder ohne Soundkarte die Engine trotzdem takten). Liefert den Stream."""
+    args, engine, audio_info = app.args, app.engine, app.audio_info
+    if args.no_audio:
+        def dummy_audio():
+            while True:
+                engine.render(args.blocksize)
+                time.sleep(args.blocksize / args.samplerate)
+        threading.Thread(target=dummy_audio, name="dummy-audio", daemon=True).start()
+        return None
+
+    sd = import_sounddevice()
+    ch = args.channels
+    rt_pending = [args.rt_prio > 0]
+
+    def callback(outdata, frames, time_info, status):
+        if rt_pending[0]:                  # einmalig im Audio-Thread selbst
+            rt_pending[0] = False
+            make_realtime(args.rt_prio)
+        if status.output_underflow:
+            engine.stats["underruns"] += 1
+        try:
+            block = engine.render(frames)
+        except Exception:
+            log.exception("Fehler im Audio-Callback")
+            outdata.fill(0)
+            return
+        outdata[:] = block[:, None] if ch > 1 else block.reshape(-1, 1)
+
+    device = int(args.device) if args.device and args.device.isdigit() else args.device
+    try:
+        latency = float(args.latency)
+    except ValueError:
+        latency = args.latency
+    try:
+        stream = sd.OutputStream(samplerate=args.samplerate, blocksize=args.blocksize, latency=latency,
+                                 dtype="float32", channels=ch, device=device, callback=callback)
+        stream.start()
+    except Exception:
+        log.exception("Audio konnte nicht starten")
+        raise
+    audio_info["audio"] = str(sd.query_devices(stream.device)["name"])
+    audio_info["latency_ms"] = round(stream.latency * 1000)
+    log.info("Audio laeuft: %s, %d Hz, Block %d, Ausgabe-Latenz %.0f ms",
+             audio_info["audio"], args.samplerate, args.blocksize, stream.latency * 1000)
+    log_startup("Audio laeuft")
+    return stream
+
+
+def run(app: App, led, log_startup):
+    """log_startup(stage): Startzeit ins Log (siehe __main__)."""
+    args, params = app.args, app.params
+    if app.midi:
+        app.midi.start()
+    stream = start_audio(app, log_startup)
+
+    # Weniger Aussetzer im Audio-Thread: andere Threads geben den GIL frueher ab,
+    # und der Garbage Collector muss die beim Start angelegten Objekte nie mehr pruefen.
+    sys.setswitchinterval(0.001)
+    gc.collect()
+    gc.freeze()
+
+    from .web import serve
+    web = build_web(app.bus, params, app.engine, app.presets, app.midi, app.controller, app.audio_info,
+                    app.data / "pin.json", save_state=app.save_state, allow_hosts=args.allow_host)
+    httpd = serve(web, args.host, args.port)
+    log_startup("Web-UI laeuft")
+    led.ready()
+
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    while not stop.wait(5.0):                          # alle 5 s Zustand sichern, falls geaendert
+        if params.dirty:
+            params.dirty = False
+            app.save_state()
+    log.info("Beende ...")
+    if params.dirty:
+        app.save_state()
+    if stream:
+        stream.stop()
+        stream.close()
+    if app.midi:
+        app.midi.stop()
+    httpd.shutdown()
