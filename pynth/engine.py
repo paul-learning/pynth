@@ -5,7 +5,8 @@ Ablauf pro Audio-Block (z.B. 8192 Samples):
   2. LFO fuer den ganzen Block berechnen
   3. Jede aktive Stimme: 2 Oszillatoren (+ Rauschen) * ADSR * Velocity
   4. Summe durch den Tiefpass (Ladder im C-Kern, Cutoff pro Sample). Cutoff-
-     Modulation: LFO und Filter-Huellkurve. Das Filter ist eins fuer alle Stimmen, darum folgt es der hoechsten Stimmen-Huellkurve
+     Modulation: LFO und Filter-Huellkurve. Das Filter ist eins fuer alle
+     Stimmen, darum folgt es der hoechsten Stimmen-Huellkurve
      (paraphon: jeder neue Anschlag oeffnet es wieder).
   5. Waerme (sanfte Saettigung), Master-Lautstaerke (gerampt), Delay, Hall, Soft-Clip
 
