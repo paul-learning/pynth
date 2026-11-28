@@ -4,9 +4,9 @@ Ablauf pro Audio-Block (z.B. 8192 Samples):
   1. Note-/Bend-Events aus der Queue abarbeiten (thread-sicher)
   2. LFO fuer den ganzen Block berechnen
   3. Jede aktive Stimme: 2 Oszillatoren (+ Rauschen) * ADSR * Velocity
-  4. Summe durch den Tiefpass (Ladder im C-Kern, Cutoff pro Sample; sonst Biquad
-     in Teilbloecken). Cutoff-Modulation: LFO und Filter-Huellkurve. Das Filter
-     ist eins fuer alle Stimmen, darum folgt es der hoechsten Stimmen-Huellkurve
+  4. Summe durch den Tiefpass (Ladder im C-Kern, Cutoff pro Sample). Cutoff-
+     Modulation: LFO und Filter-Huellkurve. Das Filter ist eins fuer alle
+     Stimmen, darum folgt es der hoechsten Stimmen-Huellkurve
      (paraphon: jeder neue Anschlag oeffnet es wieder).
   5. Waerme (sanfte Saettigung), Master-Lautstaerke (gerampt), Delay, Hall, Soft-Clip
 
@@ -37,8 +37,6 @@ VELOCITY_SENS = 0.6       # 0 = Anschlag egal, 1 = voll anschlagdynamisch
 PINK_B = np.array([0.049922035, -0.095993537, 0.050612699, -0.004408786])
 PINK_A = np.array([1.0, -2.494956002, 2.017265875, -0.522189400])
 PINK_GAIN = 12.0
-SUB_BLOCK = 256           # Filter-Teilblock ohne LFO (Cutoff-Glaettung)
-SUB_BLOCK_LFO = 64        # mit LFO aufs Filter: feiner, sonst "treppt" der Cutoff hoerbar (Knackser)
 LFO_SMOOTH_S = 0.002      # Square/Saw-LFO: Spruenge ueber ~2 ms glaetten (One-Pole)
 LADDER_K_MAX = 4.15       # Resonanz 1 -> k knapp ueber 4: sanfte Selbstoszillation
 LADDER_COMP = 0.5         # Bass-Ausgleich: Ladder verliert mit Resonanz Pegel
@@ -118,8 +116,7 @@ class Engine:
         self.bend_now = 0.0       # Pitchbend am Ende des letzten Blocks (fuer weichen Verlauf)
         self.pedal = False
         self.lfo_phase = 0.0
-        self.filter_zi = np.zeros(2)          # Biquad-Zustand (numpy-Pfad)
-        self.ladder_state = np.zeros(4)       # Ladder-Zustand (C-Pfad)
+        self.ladder_state = np.zeros(4)       # Ladder-Zustand
         self.lfo_zi = np.zeros(1)             # Glaettung fuer Square/Saw-LFO
         c = math.exp(-1.0 / (LFO_SMOOTH_S * samplerate))
         self.lfo_smooth = (np.array([1.0 - c]), np.array([1.0, -c]))
@@ -261,59 +258,9 @@ class Engine:
             r = self._ramp_cache[n] = np.arange(n, dtype=np.float64)
         return r
 
-    def _render_osc(self, wave, inc, phase, ramp, pitch_mod):
-        """Alle Stimmen auf einmal: inc/phase haben Form (V,), Ergebnis (V, n)."""
-        inc = np.minimum(inc, 0.45)[:, None]
-        if pitch_mod is None:
-            ph = phase[:, None] + inc * (ramp + 1.0)
-            dt = inc
-        else:
-            dt = inc * pitch_mod[None, :]
-            ph = phase[:, None] + np.cumsum(dt, axis=1)
-        new_phase = ph[:, -1] % 1.0
-        return dsp.oscillator(wave, ph % 1.0, dt), new_phase
-
-    def _env(self, v: Voice, p, n, ramp):
-        sr = self.sr
-        a, d, s = p["env.attack"] * sr, p["env.decay"] * sr, p["env.sustain"]
-        if v.released:
-            r = p["env.release"] * sr
-            env = v.rel_level * np.exp(-EXP_K * (v.t_rel + ramp) / r)
-            v.t_rel += n
-            if v.t_rel >= r:
-                v.active = False
-        else:
-            env = _gated_env(v.t + ramp, v.start_level, a, d, s, _attack_curve(p.get("fx.analog", 0.0)))
-            v.t += n
-        return env * v.vel
-
-    def _render_voices(self, voices, p, n, ramp, pitch_mod):
-        """Alle aktiven Stimmen vektorisiert (eine numpy-Rechnung statt eine pro Stimme).
-        Liefert (Summe Oszillatoren * Huellkurve, Summe der Huellkurven,
-        groesste Huellkurve ohne Velocity)."""
-        sr = self.sr
-        semis = np.array([v.note - 69 for v in voices], dtype=np.float64)
-        env = np.stack([self._env(v, p, n, ramp) for v in voices])
-        osc = np.zeros((len(voices), n))
-        for k, octave_key, extra in ((1, "osc1.octave", 0.0), (2, "osc2.octave", p["osc2.detune"] / 100.0)):
-            level = p[f"mix.osc{k}"]
-            attr = f"phase{k}"
-            phase = np.array([getattr(v, attr) for v in voices])
-            inc = 440.0 * 2.0 ** ((semis + 12 * p[octave_key] + extra) / 12.0) / sr
-            inc = inc * self.detune_prev[[v.idx for v in voices], k - 1]
-            if level > 0:
-                sig, phase = self._render_osc(p[f"osc{k}.wave"], inc, phase, ramp, pitch_mod)
-                osc += level * sig
-            else:                                   # stumm: nur Phase weiterdrehen (spart CPU)
-                adv = inc * (pitch_mod.sum() if pitch_mod is not None else n)
-                phase = (phase + adv) % 1.0
-            for v, ph in zip(voices, phase):
-                setattr(v, attr, float(ph))
-        vel = np.array([v.vel for v in voices])
-        return (osc * env).sum(axis=0), env.sum(axis=0), (env / vel[:, None]).max(axis=0)
-
     def _render_voices_c(self, voices, p, n, pitch_mod, want_envmax=False, det0=None):
-        """Wie _render_voices, aber die Schleife pro Sample laeuft im C-Kern.
+        """Alle aktiven Stimmen im C-Kern. Liefert (Summe Oszillatoren * Huellkurve,
+        Summe der Huellkurven, groesste Huellkurve ohne Velocity oder None).
         det0: Drift-Faktoren am Anfang des Stuecks (Ende = self.detune_prev)."""
         sr = self.sr
         curve = _attack_curve(p.get("fx.analog", 0.0))
@@ -457,10 +404,8 @@ class Engine:
         self.env_amount_now = amt1
         use_fenv = bool(amt0 or amt1) and bool(active)
         env_max = None
-        if active and fast.lib is not None:
+        if active:
             mix, env_sum, env_max = self._render_voices_c(active, p, n, pitch_mod, use_fenv, det0)
-        elif active:
-            mix, env_sum, env_max = self._render_voices(active, p, n, ramp, pitch_mod)
         else:
             mix, env_sum = np.zeros(n), np.zeros(n)
         # Filter-Huellkurve in Oktaven pro Sample (Amount gerampt gegen Zipper)
@@ -472,7 +417,7 @@ class Engine:
             mix += p["mix.noise"] * env_sum * self._noise(p["noise.type"], n)
         mix *= HEADROOM
 
-        # Filter: C-Kern = Ladder mit Saettigung, Cutoff pro Sample; sonst Biquad in Teilbloecken
+        # Filter: Ladder mit Saettigung im C-Kern, Cutoff pro Sample
         cutoff = p["filter.cutoff"]
         prev = self.cutoff_now if self.cutoff_now is not None else cutoff
         self.cutoff_now = cutoff
@@ -480,14 +425,7 @@ class Engine:
         pre = 10.0 ** (drive * DRIVE_DB / 20.0)       # Vorverstaerkung in die Saettigung
         makeup = pre ** -DRIVE_MAKEUP                  # lauter wird es trotzdem etwas, wie analog
         lfo_f = lfo if target == "filter" else None
-        if fast.lib is not None:
-            out = self._filter_c(mix, n, ramp, prev, cutoff, res, pre, makeup * LADDER_GAIN, lfo_f, depth,
-                                 fenv)
-        else:                                          # Ersatz: Saettigung vor dem Biquad
-            if drive > 0:
-                mix = np.tanh(mix * pre) * makeup
-            q = 0.707 * 20.0 ** res
-            out = self._filter_np(mix, n, prev, cutoff, q, lfo_f, depth, fenv)
+        out = self._filter_c(mix, n, ramp, prev, cutoff, res, pre, makeup * LADDER_GAIN, lfo_f, depth, fenv)
         return self._post(out, p, n, ramp, lfo, target, depth)
 
     def _filter_c(self, mix, n, ramp, prev, cutoff, res, pre, makeup, lfo, depth, fenv=None):
@@ -504,28 +442,6 @@ class Engine:
         k = LADDER_K_MAX * res
         fast.lib.ladder_lowpass(n, fast.ptr(mix), fast.ptr(out), fast.ptr(cuts), k, pre, makeup,
                                 1.0 + LADDER_COMP * k, float(self.sr), fast.ptr(self.ladder_state))
-        return out
-
-    def _filter_np(self, mix, n, prev, cutoff, q, lfo, depth, fenv=None):
-        sr = self.sr
-        target = "filter" if lfo is not None else ""
-        sub = SUB_BLOCK_LFO if target == "filter" or fenv is not None else SUB_BLOCK
-        nsub = max(1, -(-n // sub))
-        cuts = np.exp(np.linspace(math.log(prev), math.log(cutoff), nsub + 1)[1:])
-        if target == "filter":
-            centers = np.minimum(np.arange(nsub) * sub + sub // 2, n - 1)
-            cuts = cuts * 2.0 ** (lfo[centers] * depth * 3.0)   # +-3 Oktaven
-        if fenv is not None:
-            centers = np.minimum(np.arange(nsub) * sub + sub // 2, n - 1)
-            cuts = cuts * 2.0 ** fenv[centers]                    # Filter-Huellkurve
-        np.clip(cuts, 20.0, 0.45 * sr, out=cuts)
-        out = np.empty(n)
-        zi = self.filter_zi
-        for i in range(nsub):
-            a0, a1 = i * sub, min(n, (i + 1) * sub)
-            b, a = dsp.lowpass_coeffs(float(cuts[i]), q, sr)
-            out[a0:a1], zi = lfilter(b, a, mix[a0:a1], zi=zi)
-        self.filter_zi = zi
         return out
 
     def _warmth(self, x, amt):

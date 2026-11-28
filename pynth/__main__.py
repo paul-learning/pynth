@@ -26,7 +26,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import fast
+try:                                         # C-Kern frueh laden: ohne ihn klare Meldung statt Traceback
+    from . import fast  # noqa: F401
+except RuntimeError as e:                    # fast.KernelMissing
+    sys.exit(f"pynth: {e}")
 from .engine import Engine
 from .leds import StatusLed
 from .params import ParamStore
@@ -125,7 +128,6 @@ def bench(args):
     params.set("filter.env_amount", 0.5)        # Filter-Huellkurve mitmessen
     params.set("env.release", 10.0)            # Stimmen bleiben die ganze Messung ueber aktiv
     eng = Engine(params, args.samplerate)
-    print(f"DSP-Kern: {'C (schnell)' if fast.lib else 'numpy (C-Kern nicht verfuegbar)'}")
     print("8 Stimmen, LFO aufs Filter, Delay + Hall. Last = Rechenzeit / Blockdauer, "
           "Spitze = langsamster Block (der entscheidet ueber Knackser)")
     for bs in (256, 512, 1024, 2048):
@@ -285,9 +287,8 @@ def run(args, led, t_import):
             raise
         audio_info["audio"] = str(sd.query_devices(stream.device)["name"])
         audio_info["latency_ms"] = round(stream.latency * 1000)
-        log.info("Audio laeuft: %s, %d Hz, Block %d, Ausgabe-Latenz %.0f ms, DSP-Kern %s",
-                 audio_info["audio"], args.samplerate, args.blocksize, stream.latency * 1000,
-                 "C" if fast.lib else "numpy")
+        log.info("Audio laeuft: %s, %d Hz, Block %d, Ausgabe-Latenz %.0f ms",
+                 audio_info["audio"], args.samplerate, args.blocksize, stream.latency * 1000)
         log_startup("Audio laeuft", t_import)
 
     else:                                              # ohne Soundkarte: Engine trotzdem takten

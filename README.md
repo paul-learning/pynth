@@ -1,6 +1,6 @@
 # Pynth – Raspberry-Pi-Synth mit Web-Reglern
 
-Polyphoner Subtraktiv-Synth in Python (numpy/scipy), spielbar per MIDI-Keyboard
+Polyphoner Subtraktiv-Synth in Python (numpy + kleiner C-Kern), spielbar per MIDI-Keyboard
 (USB oder BLE) und steuerbar über eine kleine Web-App, die der Pi selbst hostet.
 
 ## Design auf einen Blick
@@ -55,6 +55,7 @@ Polyphoner Subtraktiv-Synth in Python (numpy/scipy), spielbar per MIDI-Keyboard
 ## Installation auf dem Pi
 
 ```bash
+sudo apt install gcc                         # fuer den C-Kern (bei Pi OS meist schon da)
 # als Benutzer pynth
 git clone https://github.com/paul-learning/pynth.git ~/pynth
 python3 -m venv ~/pynth_venv                 # falls noch nicht vorhanden
@@ -107,8 +108,7 @@ Autostart: siehe `deploy/pynth.service` (Kommentar oben in der Datei, startet mi
 ## Startzeit und Status-LED
 
 Pynth wartet beim Booten nicht mehr aufs WLAN (`deploy/pynth.service` startet nur noch nach
-`sound.target`) und lädt scipy nicht mehr, solange der C-Kern läuft (spart auf dem Pi einige
-Sekunden). Die Web-UI ist erreichbar, sobald das WLAN da ist.
+`sound.target`) und braucht kein scipy (spart auf dem Pi beim Start einige Sekunden). Die Web-UI ist erreichbar, sobald das WLAN da ist.
 
 Die grüne ACT-LED zeigt, wie weit pynth ist:
 
@@ -147,10 +147,10 @@ länger (der C-Kern wird neu übersetzt).
 
 Die Schleifen pro Sample (Oszillatoren, Hüllkurven, Filter, Delay, Hall) laufen in einem
 kleinen C-Kern (`pynth/_kernel.c`). Pynth übersetzt ihn beim ersten Start selbst mit `cc`
-nach `pynth/_build/` (dauert ein paar Sekunden). Fehlt der Compiler (`sudo apt install gcc`),
-rechnet die Engine mit numpy weiter, braucht aber ca. 3× so viel CPU und hat statt des
-Ladders nur einen 12-dB-Biquad mit Sättigung davor.
-Vergleichen: `PYNTH_NO_C=1 python -m pynth --bench`.
+nach `pynth/_build/` (dauert ein paar Sekunden). Der C-Kern ist Pflicht: fehlt der Compiler,
+bricht pynth beim Start mit `pynth: C-Kern nicht verfuegbar ... sudo apt install gcc` ab
+(`journalctl -u pynth -e`). Einen numpy-Ersatzpfad gibt es nicht mehr, damit jede Klangänderung
+nur einmal gebaut wird und überall gleich klingt. CPU-Last messen: `python -m pynth --bench`.
 
 Das Filter ist ein 4-Pol-Ladder (24 dB/Oktave, Moog-Stil) als Zero-Delay-Feedback-Struktur
 mit Cutoff pro Sample, dadurch kein Knacksen bei hoher LFO-Tiefe. Eine tanh-Sättigung in

@@ -14,7 +14,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pynth import fast
 from pynth.engine import Engine
 from pynth.params import ParamStore
 
@@ -60,7 +59,6 @@ def test_render_is_sane():
     assert segment_rms(audio)[:10].mean() > 0.01  # es klingt ueberhaupt
 
 
-@pytest.mark.skipif(fast.lib is None, reason="Golden-Render gilt fuer den C-Kern")
 def test_golden_render():
     got = segment_rms(render())
     if os.environ.get("PYNTH_UPDATE_GOLDEN"):

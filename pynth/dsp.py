@@ -1,4 +1,4 @@
-"""Vektorisierte DSP-Bausteine (numpy). Keine Python-Schleifen pro Sample."""
+"""DSP-Bausteine: numpy fuer ganze Bloecke, Schleifen pro Sample im C-Kern (fast.py)."""
 from __future__ import annotations
 
 import math
@@ -11,12 +11,7 @@ TWO_PI = 2.0 * math.pi
 
 
 def lfilter(b, a, x, zi):
-    """Wie scipy.signal.lfilter(b, a, x, zi=zi) -> (y, zf), a[0] = 1.
-    Mit C-Kern ohne scipy (scipy zu laden kostet auf dem Pi beim Start Sekunden),
-    sonst wird scipy erst beim ersten Aufruf geladen."""
-    if fast.lib is None:
-        from scipy.signal import lfilter as sp_lfilter
-        return sp_lfilter(b, a, x, zi=zi)
+    """Wie scipy.signal.lfilter(b, a, x, zi=zi) -> (y, zf), a[0] = 1, im C-Kern."""
     m = max(len(a), len(b)) - 1
     bb, aa = np.zeros(m + 1), np.zeros(m + 1)
     bb[:len(b)], aa[:len(a)] = b, a
@@ -25,35 +20,6 @@ def lfilter(b, a, x, zi):
     y = np.empty_like(x)
     fast.lib.iir_filter(len(x), fast.ptr(x), fast.ptr(y), fast.ptr(bb), fast.ptr(aa), m, fast.ptr(z))
     return y, z
-
-
-def _polyblep(t: np.ndarray, dt) -> np.ndarray:
-    """Band-limitierte Korrektur an Sprungstellen (gegen Aliasing bei Saw/Square)."""
-    dt = np.broadcast_to(dt, t.shape)
-    out = np.zeros_like(t)
-    m = t < dt
-    if m.any():
-        x = t[m] / dt[m]
-        out[m] = x + x - x * x - 1.0
-    m = t > 1.0 - dt
-    if m.any():
-        x = (t[m] - 1.0) / dt[m]
-        out[m] = x * x + x + x + 1.0
-    return out
-
-
-def oscillator(wave: str, t: np.ndarray, dt) -> np.ndarray:
-    """t = Phase 0..1 pro Sample, dt = Phasenschritt (Frequenz/Samplerate)."""
-    if wave == "sine":
-        return np.sin(TWO_PI * t)
-    if wave == "saw":
-        return 2.0 * t - 1.0 - _polyblep(t, dt)
-    if wave == "square":
-        sq = np.where(t < 0.5, 1.0, -1.0)
-        return sq + _polyblep(t, dt) - _polyblep((t + 0.5) % 1.0, dt)
-    if wave == "triangle":
-        return 4.0 * np.abs(t - 0.5) - 1.0
-    return np.zeros_like(t)
 
 
 def lfo_wave(wave: str, t: np.ndarray) -> np.ndarray:
@@ -67,17 +33,6 @@ def lfo_wave(wave: str, t: np.ndarray) -> np.ndarray:
     if wave == "saw":
         return 2.0 * t - 1.0
     return np.zeros_like(t)
-
-
-def lowpass_coeffs(cutoff: float, q: float, sr: float):
-    """RBJ-Biquad-Tiefpass."""
-    cutoff = min(max(cutoff, 20.0), 0.45 * sr)
-    w0 = TWO_PI * cutoff / sr
-    cw, alpha = math.cos(w0), math.sin(w0) / (2.0 * q)
-    a0 = 1.0 + alpha
-    b0 = (1.0 - cw) / 2.0 / a0
-    return (np.array([b0, 2.0 * b0, b0]),
-            np.array([1.0, -2.0 * cw / a0, (1.0 - alpha) / a0]))
 
 
 class FeedbackLine:
@@ -100,24 +55,11 @@ class FeedbackLine:
         n = len(x)
         v = np.empty(n)
         vd = np.empty(n)
-        if fast.lib is not None:
-            x = np.ascontiguousarray(x, dtype=np.float64)
-            self._w.value = self.w
-            fast.lib.feedback_line(n, fast.ptr(x), fast.ptr(v), fast.ptr(vd), self._buf_addr,
-                                   size, self._w_addr, d, float(g))
-            self.w = self._w.value
-            return v, vd
-        i = 0
-        while i < n:
-            c = min(d, n - i)
-            idx = np.arange(self.w, self.w + c)
-            past = self.buf[(idx - d) % size]
-            cur = x[i:i + c] + g * past
-            self.buf[idx % size] = cur
-            v[i:i + c] = cur
-            vd[i:i + c] = past
-            self.w = (self.w + c) % size
-            i += c
+        x = np.ascontiguousarray(x, dtype=np.float64)
+        self._w.value = self.w
+        fast.lib.feedback_line(n, fast.ptr(x), fast.ptr(v), fast.ptr(vd), self._buf_addr,
+                               size, self._w_addr, d, float(g))
+        self.w = self._w.value
         return v, vd
 
 

@@ -1,9 +1,9 @@
 """Laedt den C-Kern (_kernel.c) fuer die DSP-Schleifen pro Sample.
 
 Beim ersten Start wird _kernel.c mit dem System-Compiler (`cc`) zu einer
-kleinen .so uebersetzt und zwischengespeichert. Klappt das nicht (kein
-Compiler, kein Schreibrecht), ist `lib` None und die Engine rechnet mit
-numpy/scipy wie bisher. Abschalten zum Vergleichen: PYNTH_NO_C=1.
+kleinen .so uebersetzt und zwischengespeichert. Der C-Kern ist Pflicht: klappt
+das nicht (kein Compiler, kein Schreibrecht), bricht der Import mit
+KernelMissing ab, statt still anders zu klingen.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def _compile(so: Path) -> bool:
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
-        log.info("C-Kern nicht uebersetzt (%s)", e)
+        log.warning("C-Kern nicht uebersetzt (%s)", e)
         return False
     if r.returncode != 0:
         log.warning("C-Kern: Compiler-Fehler:\n%s", r.stderr.strip()[-2000:])
@@ -50,25 +50,25 @@ def _compile(so: Path) -> bool:
     return True
 
 
+class KernelMissing(RuntimeError):
+    """C-Kern liess sich weder laden noch uebersetzen."""
+
+
 def _load():
-    if os.environ.get("PYNTH_NO_C"):
-        return None
     try:
         tag = hashlib.sha1(SRC.read_bytes()).hexdigest()[:12]
-    except OSError:
-        return None
+    except OSError as e:
+        raise KernelMissing(f"C-Kern-Quelle {SRC} nicht lesbar: {e}") from e
     for so in _candidates(tag):
         try:
             if not so.exists() and not _compile(so):
                 continue
             lib = ctypes.CDLL(str(so))
         except OSError as e:
-            log.info("C-Kern %s nicht nutzbar: %s", so, e)
+            log.warning("C-Kern %s nicht nutzbar: %s", so, e)
             continue
         lib.render_voices.argtypes = [_I, _I, _P, _P, _P, _P, _P, _P]
         lib.render_voices.restype = None
-        lib.svf_lowpass.argtypes = [_I, _P, _P, _P, _D, _D, _P]
-        lib.svf_lowpass.restype = None
         lib.ladder_lowpass.argtypes = [_I, _P, _P, _P, _D, _D, _D, _D, _D, _P]
         lib.ladder_lowpass.restype = None
         lib.feedback_line.argtypes = [_I, _P, _P, _P, _P, _I, _P, _I, _D]
@@ -76,9 +76,8 @@ def _load():
         lib.iir_filter.argtypes = [_I, _P, _P, _P, _P, _I, _P]
         lib.iir_filter.restype = None
         return lib
-    log.warning("C-Kern nicht verfuegbar, Engine rechnet mit numpy (mehr CPU-Last). "
-                "Abhilfe: sudo apt install gcc")
-    return None
+    raise KernelMissing("C-Kern nicht verfuegbar (kein Compiler oder kein Schreibrecht, Grund steht "
+                        "darueber). Abhilfe: sudo apt install gcc")
 
 
 lib = _load()

@@ -1,7 +1,6 @@
 /* Pynth DSP-Kern in C: die Schleifen pro Sample, die in numpy nicht oder nur
  * teuer gehen. Wird beim Start von pynth/fast.py einmal mit `cc` uebersetzt
- * und per ctypes geladen. Fehlt der Compiler, rechnet die Engine wie bisher
- * mit numpy/scipy (gleicher Klang, nur langsamer).
+ * und per ctypes geladen. Pflicht: ohne C-Kern startet pynth nicht.
  *
  * Alles double, alle Arrays zusammenhaengend (C-Order).
  */
@@ -135,32 +134,6 @@ void render_voices(int nv, int n, const double *vp, double *phases,
         phases[2 * v] = ph1;
         phases[2 * v + 1] = ph2;
     }
-}
-
-/* Tiefpass als State-Variable-Filter (TPT, Zavalishin/Simper).
- * Gleicher Frequenzgang wie der RBJ-Biquad, aber stabil und knackfrei bei
- * Cutoff-Aenderungen pro Sample (LFO aufs Filter).
- * cutoff: Hz pro Sample (schon begrenzt), k = 1/Q, state: 2 doubles. */
-void svf_lowpass(int n, const double *x, double *y, const double *cutoff,
-                 double k, double sr, double *state)
-{
-    double ic1 = state[0], ic2 = state[1];
-    double pi_sr = M_PI / sr;
-    for (int i = 0; i < n; i++) {
-        double g = tan(cutoff[i] * pi_sr);
-        double a1 = 1.0 / (1.0 + g * (g + k));
-        double a2 = g * a1, a3 = g * a2;
-        double v3 = x[i] - ic2;
-        double v1 = a1 * ic1 + a2 * v3;
-        double v2 = ic2 + a2 * ic1 + a3 * v3;
-        ic1 = 2.0 * v1 - ic1;
-        ic2 = 2.0 * v2 - ic2;
-        y[i] = v2;
-    }
-    /* Denormals/NaN abfangen, damit ein Ausreisser nicht ewig haengt */
-    if (!isfinite(ic1) || !isfinite(ic2)) ic1 = ic2 = 0.0;
-    state[0] = ic1;
-    state[1] = ic2;
 }
 
 /* Ringpuffer v[n] = x[n] + g * v[n-d] (Delay, Comb, Allpass).
