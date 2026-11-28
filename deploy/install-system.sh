@@ -1,8 +1,8 @@
 #!/bin/bash
 # Einmal als pi ausfuehren (und nach Updates, die deploy/pynth.service oder
-# deploy/pynth-system.sudoers aendern):
+# deploy/pynth-system.sudoers oder deploy/update_guard.py aendern):
 #   sudo bash /home/pynth/pynth/deploy/install-system.sh
-# Richtet ein: Dienst-Datei (Autostart, Status-LED), sudo-Regel fuer Ausschalten/Neustart
+# Richtet ein: Dienst-Datei (Autostart, Status-LED), Rueckweg nach Updates, sudo-Regel fuer Ausschalten/Neustart
 # aus der Web-UI, PIN fuer das Update aus der Web-UI.
 # Neue PIN:  sudo bash /home/pynth/pynth/deploy/install-system.sh --pin
 # Rueckgaengig (nur die sudo-Regel):  sudo bash /home/pynth/pynth/deploy/install-system.sh --uninstall
@@ -15,6 +15,10 @@ if [ "${1:-}" = --uninstall ]; then
     echo "sudo-Regel entfernt. Ausschalten/Update aus der Web-UI gehen nicht mehr."
     exit 0
 fi
+
+echo "== Rueckweg nach Updates (ausserhalb des Repos)"
+install -d -o root -g root -m 0755 /usr/local/lib/pynth
+install -o root -g root -m 0644 "$DIR/update_guard.py" /usr/local/lib/pynth/update_guard.py
 
 echo "== Dienst-Datei"
 install -o root -g root -m 0644 "$DIR/pynth.service" /etc/systemd/system/pynth.service

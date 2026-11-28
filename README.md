@@ -315,6 +315,19 @@ die Dienst-Datei, die sudo-Regel, `requirements.txt` oder das WLAN-Skript, steht
 SSH noch ausführen muss. Die PIN ist nur als Hash in `pin.json` gespeichert (nicht im Repo); nach
 5 falschen Versuchen ist das Update 5 Minuten gesperrt. Das sudo-Passwort geht nie über den Browser.
 
+**Rückweg, wenn ein Update kaputt ist** (#62), in zwei Stufen:
+1. Vor dem Neustart rendert der neue Stand einmal eine kurze Demo (`python -m pynth --render`).
+   Klappt das nicht (Importfehler, C-Kern lässt sich nicht übersetzen, Absturz), geht das Repo
+   sofort zurück auf den alten Commit, Pynth läuft ohne Neustart weiter, der Fehler steht in der UI.
+2. Nach dem Neustart muss der neue Stand „spielbereit“ melden (wie die Status-LED, an systemd per
+   `Type=notify`). Stürzt er zweimal ab oder hängt länger als 180 s, setzt
+   `/usr/local/lib/pynth/update_guard.py` (aus `deploy/update_guard.py`, läuft vor jedem Start,
+   liegt außerhalb des Repos) das Repo auf den alten Commit zurück. Die UI meldet das beim nächsten
+   Öffnen von System → Update. Dafür braucht es keine weiteren sudo-Rechte.
+
+Wer per SSH auf einen Commit **vor** diesem Rückweg zurückgeht, muss die alte Dienst-Datei
+nehmen (ohne `Type=notify`), sonst beendet systemd Pynth nach 180 s.
+
 **Schutz gegen fremde Webseiten:** Die Web-UI hat keine Anmeldung. Damit eine beliebige Webseite,
 die auf einem Handy im selben WLAN offen ist, den Pi nicht ausschalten oder ins falsche WLAN hängen
 kann, nimmt Pynth Befehle (POST) nur als JSON und nur von der eigenen Seite an, und antwortet nur

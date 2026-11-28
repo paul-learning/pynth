@@ -116,7 +116,7 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
         if save_state:
             save_state()
     wifi = Wifi(on_change=lambda st: bus.publish(events.WIFI, st))
-    system = System(bus.publish, before_shutdown, repo, pin_file)
+    system = System(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent)
     diag = Diag(engine, subscribers=bus.count)
     return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, diag,
                   allow_hosts=allow_hosts)
@@ -202,12 +202,15 @@ def run(app: App, led, log_startup):
     gc.collect()
     gc.freeze()
 
+    from .system import notify_ready
     from .web import serve
     web = build_web(app.bus, params, app.engine, app.presets, app.midi, app.controller, app.audio_info,
                     app.data / "pin.json", save_state=app.save_state, allow_hosts=args.allow_host)
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()
+    web.system.started()                               # Update bestaetigen bzw. Rueckweg melden (#62)
+    notify_ready()                                     # systemd: gestartet (Type=notify, sonst Rueckweg)
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

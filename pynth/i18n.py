@@ -373,6 +373,19 @@ EN = {
     "{n} neue Änderung(en):": "{n} new change(s):",
     "Hinweis: {note}": "Note: {note}",
     "Übersetze den C-Kern ...": "Compiling the C core ...",
+    "Teste den neuen Stand ...": "Testing the new version ...",
+    "Der neue Stand startet nicht. Zurück auf den alten Stand, Pynth läuft weiter wie vorher.":
+        "The new version does not start. Back to the old version, Pynth keeps running as before.",
+    "Der neue Stand startet nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}":
+        "The new version does not start, going back failed. Via SSH: git reset --hard {old}",
+    "Probelauf nach {n} s abgebrochen": "Test run stopped after {n} s",
+    "Ohne Rückweg, falls der neue Stand nach dem Neustart nicht läuft. Einrichten per SSH: {cmd}":
+        "No way back if the new version does not run after the restart. Set up via SSH: {cmd}",
+    "Update installiert, Pynth läuft (Stand {rev})": "Update installed, Pynth is running (version {rev})",
+    "Der neue Stand ({new}) startete nicht. Pynth ist automatisch zurück auf {old}.":
+        "The new version ({new}) did not start. Pynth went back to {old} automatically.",
+    "Der neue Stand ({new}) startete nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}":
+        "The new version ({new}) did not start, going back failed. Via SSH: git reset --hard {old}",
     "Starte Pynth neu ... die Seite lädt gleich von selbst neu.": "Restarting Pynth ... the page reloads by itself shortly.",
 }
 
