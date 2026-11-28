@@ -17,8 +17,15 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 - Gespeicherte Werte sind sprachneutral (`off`/`on`), die Anzeige uebersetzt (#75).
 - Refactoring-Plan und Zielstruktur: `docs/reviews/2026-11-28-r1-architecture.md`, Abschnitt Wartbarkeit (#76).
 
+## Vor jedem PR: kurzer Selbst-Check
+Leichtgewichtig, ein Durchgang ueber den eigenen Diff (`git diff origin/main...`), kein Agent, keine Extra-Runden.
+1. Sanity: tut der Diff, was der PR sagt, und nichts sonst? Toter Code, vergessene Debug-Ausgaben, Regeln oben verletzt?
+2. Test: deckt ein CI-Test die Aenderung ab? Wenn ein kleiner, stabiler Test einen echten Fehler fangen wuerde, dazuschreiben; sonst bewusst weglassen.
+3. Im PR-Text unter **Selbst-Check** ein bis zwei Zeilen: was aufgefallen ist und ob ein Test dazukam (und warum ja/nein).
+Faellt dabei eine neue Fehlerart auf, eine Zeile unter Review-Lehren.
+
 ## Wartbarkeits-Check
-Ab und zu (etwa alle 20 bis 30 Feature-PRs) `.claude/agents/architecture-reviewer.md` laufen lassen, siehe `docs/reviews/README.md`. Kein Pflicht-Review pro PR.
+Ab und zu (etwa alle 20 bis 30 Feature-PRs) `.claude/agents/architecture-reviewer.md` laufen lassen, siehe `docs/reviews/README.md`. Ergaenzt den kurzen Selbst-Check oben, ersetzt ihn nicht.
 
 ## Review-Lehren
 Eine Zeile pro wiederkehrender Fehlerart, max. 50 Zeilen.

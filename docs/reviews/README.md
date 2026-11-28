@@ -1,7 +1,7 @@
 # Wartbarkeits-Check
 
 Ab und zu (etwa nach einem groesseren Feature-Block, Faustregel alle 20 bis 30 Feature-PRs) einmal
-schauen, ob der Code noch wartbar ist. Bewusst schmal: kein Pflicht-Review pro PR, kein eigener
+schauen, ob der Code noch wartbar ist. Bewusst schmal: pro PR gibt es nur den kurzen Selbst-Check aus `CLAUDE.md`, kein eigener
 Security-Report.
 
 ## Ablauf
