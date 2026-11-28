@@ -17,16 +17,19 @@ ATK_RC = math.log(1.3 / 0.3)   # Attack laedt gegen 1,3 und erreicht 1 bei t = a
 SPREAD_CT = 4.0           # feste Streuung pro Stimme/Oszillator (Std.-Abw. in Cent bei analog 1)
 DRIFT_CT = 3.0            # langsames Wandern der Tonhoehe (Std.-Abw. in Cent bei analog 1)
 DRIFT_TAU = 1.5           # Zeitkonstante der Drift in s (deutlich unter 1 Hz)
+GLIDE_K = 4.0             # glide.time = Zeit, bis die Tonhoehe ~98 % (exp(-4)) des Wegs geglitten ist
+GLIDE_SNAP = 1e-3         # so nah (Halbtoene) am Ziel = angekommen
 
 
 class Voice:
     __slots__ = ("active", "note", "vel", "phase1", "phase2", "t", "start_level",
-                 "released", "t_rel", "rel_level", "age", "held_by_pedal", "src", "idx")
+                 "released", "t_rel", "rel_level", "age", "held_by_pedal", "src", "idx", "pitch")
 
     def __init__(self, idx: int = 0):
         self.idx = idx          # fester Platz: eigene Streuung/Drift wie ein Bauteil
         self.active = False
         self.note = -1
+        self.pitch = -1.0       # klingende Tonhoehe in Halbtoenen (MIDI-Note); gleitet mit Glide zu note
         self.vel = 0.0
         self.phase1 = 0.0
         self.phase2 = 0.0
@@ -68,6 +71,10 @@ class Voices:
         self.list = [Voice(i) for i in range(MAX_VOICES)]
         self.pedal = False
         self._age = 0
+        # Gehaltene Tasten je Quelle (0 live, 1 Looper), zuletzt gedrueckte oben: Mono springt
+        # beim Loslassen zur noch gehaltenen Taste zurueck. last = zuletzt angeschlagene Note (Glide-Start).
+        self.stack: tuple[list, list] = ([], [])
+        self.last: list = [None, None]
         # Analog: Streuung (fest) und Drift (wandert) pro Stimme und Oszillator, in Einheiten
         self.spread = rng.standard_normal((MAX_VOICES, 2))
         self.drift = rng.standard_normal((MAX_VOICES, 2))
@@ -111,6 +118,16 @@ class Voices:
         return min(pool, key=lambda v: v.age)           # sonst die aelteste (Voice Stealing)
 
     def note_on(self, note: int, velocity: int, p, src: int = 0):
+        stack = self.stack[src]
+        if note in stack:
+            stack.remove(note)
+        stack.append(note)
+        last, self.last[src] = self.last[src], note
+        if p.get("voice.mode") == "mono":
+            v = self._mono_voice(src)
+            if v is not None:                       # Mono: dieselbe Stimme spielt die neue Note
+                self._mono_to(v, note, p, velocity)
+                return
         v = self._alloc(note, p, src)
         v.start_level = self.level(v, p)           # Start ab aktuellem Pegel: kein Klick
         if not v.active:
@@ -118,6 +135,10 @@ class Voices:
                 v.phase1, v.phase2 = (float(x) for x in self.rng.random(2))
             else:
                 v.phase1 = v.phase2 = 0.0
+        if p.get("glide.time", 0.0) <= 0:
+            v.pitch = float(note)
+        elif not v.active:                          # Glide startet bei der zuletzt gespielten Note
+            v.pitch = float(note if last is None else last)
         v.vel = (1.0 - VELOCITY_SENS) + VELOCITY_SENS * (velocity / 127.0)
         v.note, v.t, v.released, v.held_by_pedal, v.src = note, 0, False, False, src
         v.active = True
@@ -125,12 +146,40 @@ class Voices:
         v.age = self._age
 
     def note_off(self, note: int, p, src: int = 0):
+        stack = self.stack[src]
+        if note in stack:
+            stack.remove(note)
+        if p.get("voice.mode") == "mono" and stack:
+            v = self._mono_voice(src)
+            if v is not None and v.note == note:    # zur zuletzt gedrueckten, noch gehaltenen Taste zurueck
+                self._mono_to(v, stack[-1], p)
+                return
         for v in self.list:
             if v.active and v.note == note and v.src == src and not v.released:
                 if self.pedal and src == 0:         # Pedal gilt nur live (der Looper nimmt es mit auf)
                     v.held_by_pedal = True
                 else:
                     self.release(v, p)
+
+    # ------------------------------ Mono ------------------------------------
+    def _mono_voice(self, src: int) -> Voice | None:
+        """Die klingende (nicht ausklingende) Stimme dieser Quelle, die neueste."""
+        held = [v for v in self.list if v.active and v.src == src and not v.released]
+        return max(held, key=lambda v: v.age) if held else None
+
+    def _mono_to(self, v: Voice, note: int, p, velocity: int | None = None):
+        """Mono: Stimme v spielt jetzt note. Legato an = Huellkurve laeuft weiter (nur die
+        Tonhoehe wechselt, mit Glide gleitend), sonst neu anschlagen ab dem aktuellen Pegel."""
+        if p.get("glide.time", 0.0) <= 0:
+            v.pitch = float(note)
+        v.note, v.held_by_pedal = note, False
+        if p.get("voice.legato", "on") != "on":
+            v.start_level = self.level(v, p)
+            v.t = 0
+            if velocity is not None:
+                v.vel = (1.0 - VELOCITY_SENS) + VELOCITY_SENS * (velocity / 127.0)
+        self._age += 1
+        v.age = self._age
 
     def set_pedal(self, down: bool, p):
         self.pedal = down
@@ -141,6 +190,7 @@ class Voices:
 
     def release_looper(self, p):
         """Alle Looper-Stimmen ausklingen lassen (Looper gestoppt/geloescht)."""
+        self.stack[1].clear()
         for v in self.list:
             if v.active and v.src == 1 and not v.released:
                 self.release(v, p)
@@ -149,6 +199,9 @@ class Voices:
         for v in self.list:
             v.active = False
         self.pedal = False
+        for st in self.stack:
+            st.clear()
+        self.last = [None, None]
 
     # ------------------------------ Analog-Drift ----------------------------
     def update_drift(self, analog: float, n: int) -> np.ndarray:
@@ -182,16 +235,24 @@ class Voices:
         o1 = 12 * p["osc1.octave"]
         o2 = 12 * p["osc2.octave"] + p["osc2.detune"] / 100.0
         k = 440.0 / sr
+        glide = p.get("glide.time", 0.0)
+        gc = math.exp(-GLIDE_K * n / (glide * sr)) if glide > 0 else 0.0
         vp, ph = [], []
         for v in voices:
-            semi = v.note - 69
+            semi = v.pitch - 69
             f1, f2 = k * 2.0 ** ((semi + o1) / 12.0), k * 2.0 ** ((semi + o2) / 12.0)
+            e1, e2 = f1, f2
+            if v.pitch != v.note:                   # Glide: Tonhoehe exponentiell (in Halbtoenen) zum Ziel
+                pitch = v.note + (v.pitch - v.note) * gc
+                v.pitch = float(v.note) if abs(pitch - v.note) < GLIDE_SNAP else pitch
+                semi = v.pitch - 69                 # Ende des Stuecks, der C-Kern gleitet dazwischen
+                e1, e2 = k * 2.0 ** ((semi + o1) / 12.0), k * 2.0 ** ((semi + o2) / 12.0)
             i = v.idx
             vp += (w1, min(f1 * det0[i, 0], 0.45), l1,
                    w2, min(f2 * det0[i, 1], 0.45), l2,
                    1.0 if v.released else 0.0, v.t_rel if v.released else v.t,
                    v.start_level, a, d, s, v.rel_level, r, v.vel, curve,
-                   min(f1 * det1[i, 0], 0.45), min(f2 * det1[i, 1], 0.45))
+                   min(e1 * det1[i, 0], 0.45), min(e2 * det1[i, 1], 0.45))
             ph += (v.phase1, v.phase2)
         vp = np.array(vp)
         ph = np.array(ph)

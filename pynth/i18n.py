@@ -24,6 +24,7 @@ SAME = frozenset({
     "Drive", "Env Amount", "Rate", "Delay", "Analog", "BPM", "Click", "Mix", "LFO", "Filter", "Pitchbend",
     "Record", "● Overdub", "Knob", "Knobs", "Pads", "1/4", "1/8", "1/16", "Looper: Record / Stop / Play",
     "● Rec", "■ Stop", "▶ Play", "EN", "DE", "Hz", "ct", "s",
+    "poly", "mono", "Legato", "Glide",
 })
 
 EN = {
@@ -209,6 +210,7 @@ EN = {
     "aus": "off",
     "an": "on",
     "Tonhöhe": "Pitch",
+    "Modus": "Mode",
     "Lautstärke": "Volume",
     # Gruppen (params.GROUP_LABELS)
     "Oszillator 1": "Oscillator 1",
