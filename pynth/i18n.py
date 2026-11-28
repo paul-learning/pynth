@@ -374,6 +374,9 @@ EN = {
     "Hinweis: {note}": "Note: {note}",
     "Übersetze den C-Kern ...": "Compiling the C core ...",
     "Teste den neuen Stand ...": "Testing the new version ...",
+    "Läuft: Stand {rev} vom {date}": "Running: version {rev} from {date}",
+    " (PR #{n})": " (PR #{n})",
+    ", nach fehlgeschlagenem Update zurückgesetzt": ", rolled back after a failed update",
     "Der neue Stand startet nicht. Zurück auf den alten Stand, Pynth läuft weiter wie vorher.":
         "The new version does not start. Back to the old version, Pynth keeps running as before.",
     "Der neue Stand startet nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}":

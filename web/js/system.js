@@ -7,6 +7,10 @@ function showSystem(d) {
 }
 const SETUP_CMD = '<code>sudo bash /home/pynth/pynth/deploy/install-system.sh</code>';
 function setSys(st) {
+  const v = st.version || {};
+  $('#sysver').textContent = !v.rev ? '' : tr('Läuft: Stand {rev} vom {date}', {rev: v.rev,
+      date: new Date(v.date).toLocaleString(LANG === 'de' ? 'de-DE' : 'en-GB', {dateStyle: 'medium', timeStyle: 'short'})})
+    + (v.pr ? tr(' (PR #{n})', {n: v.pr}) : '') + (v.rolled_back ? tr(', nach fehlgeschlagenem Update zurückgesetzt') : '');
   $('#sysstate').innerHTML = st.setup ? '' : tr('Noch nicht eingerichtet, einmal am Pi ausführen: {cmd}', {cmd: SETUP_CMD});
   $('#sysoff').disabled = $('#sysreboot').disabled = !st.setup || !!st.busy;
   const u = st.update_setup || {}, miss = [];

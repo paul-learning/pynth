@@ -21,6 +21,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -114,6 +115,26 @@ class System:
         self._locked_until = 0.0
         self.update_log: list[str] = []
         self.update_state = ""
+        self._version: dict | None = None
+        self.rolled_back = False
+
+    def version(self) -> dict:
+        """Laufender Stand fuer die System-Karte: Commit, Commit-Zeit (ISO) und PR-Nummer
+        (aus "Merge pull request #93 ..." bzw. "... (#93)"). Einmal gelesen, der Stand
+        aendert sich erst mit dem Neustart. Ohne Git: {}."""
+        if self._version is None:
+            v = {}
+            if self.repo and (self.repo / ".git").exists():
+                try:
+                    r = self._git("log", "-1", "--format=%h%x00%cI%x00%s", timeout=5)
+                    rev, date, subject = r.stdout.strip().split("\0", 2) if r.returncode == 0 else ("", "", "")
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    rev = ""
+                if rev:
+                    m = re.search(r"pull request #(\d+)", subject) or re.search(r"\(#(\d+)\)\s*$", subject)
+                    v = {"rev": rev, "date": date, "pr": int(m.group(1)) if m else None}
+            self._version = v
+        return {**self._version, "rolled_back": self.rolled_back} if self._version else {}
 
     def allowed(self, cmd: str) -> bool:
         """Darf pynth den Befehl per sudo ausfuehren? (sudo -l prueft nur, fuehrt nichts aus)"""
@@ -128,7 +149,7 @@ class System:
     def status(self) -> dict:
         return {"setup": all(self.allowed(c) for c in COMMANDS), "busy": self.busy,
                 "update_setup": self._update_ready(), "update_log": self.update_log,
-                "update_state": self.update_state}
+                "update_state": self.update_state, "version": self.version()}
 
     def power(self, cmd: str) -> dict:
         """cmd = "poweroff" oder "reboot"."""
@@ -344,4 +365,5 @@ class System:
             else:
                 msg = f"Der neue Stand ({new}) startete nicht. Pynth ist automatisch zurück auf {old}."
             self.update_log, self.update_state = [msg], "error"
+            self.rolled_back = True
             log.warning("Update: %s", msg)
