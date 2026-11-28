@@ -6,7 +6,7 @@ Dateisystem den Inhalt noch nicht auf die SD-Karte geschrieben), bleibt eine lee
 halbe Datei uebrig, und beim naechsten Start waeren alle Belegungen weg.
 
 Darum:
-- save_json schreibt in <datei>.tmp, fsync, und ersetzt dann atomar (os.replace).
+- save_json schreibt in eine eigene <datei>.<zufall>.tmp, fsync, und ersetzt dann atomar (os.replace).
   Die vorige Fassung bleibt als <datei>.bak liegen.
 - load_json liest die Datei; ist sie kaputt oder leer, wird <datei>.bak genommen und die
   kaputte Datei als <datei>.broken aufgehoben (statt sie spaeter zu ueberschreiben).
@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -66,11 +67,18 @@ def _history(path: Path, text: str):
 def save_json(path, data, *, sort_keys: bool = False, backup: bool = True, history: bool = False):
     path = Path(path)
     text = json.dumps(data, indent=2, ensure_ascii=False, sort_keys=sort_keys) + "\n"
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
+    # eigener tmp-Name pro Aufruf: zwei Threads (z.B. Hauptschleife und Ausschalten) speichern
+    # sonst in dieselbe <datei>.tmp und eine halbe Fassung kann gewinnen (#63)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     if backup and path.exists():
         try:
             _read(path)                                  # nur eine intakte Fassung als .bak

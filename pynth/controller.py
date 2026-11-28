@@ -13,6 +13,8 @@ controller.json (Nutzerdaten, nicht im Repo). Fehlt die Datei, gelten die Defaul
 from __future__ import annotations
 
 import copy
+import functools
+import threading
 from . import events
 from .params import RENAMED_CONTROLS as RENAMED
 from .storage import load_json, save_json
@@ -63,10 +65,22 @@ def _matches(spec: str | None, kind: str, channel: int, number: int) -> bool:
     return k == kind and (ch == "*" or int(ch) == channel) and int(num) == number
 
 
+def _locked(fn):
+    """Oeffentliche Methode unter dem Controller-Lock: MIDI-Threads (einer pro Port) und
+    HTTP-Threads aendern Banken, Learn-Zustand und controller.json gleichzeitig (#63).
+    Reihenfolge der Locks: erst MidiManager, dann Controller, nie umgekehrt."""
+    @functools.wraps(fn)
+    def wrapper(self, *a, **kw):
+        with self._lock:
+            return fn(self, *a, **kw)
+    return wrapper
+
+
 class Controller:
     def __init__(self, params, config_file: Path):
         self.params = params
         self.file = Path(config_file)
+        self._lock = threading.RLock()
         self.config = copy.deepcopy(DEFAULT_CONFIG)
         self.bank = 0
         self.learn_slot: tuple[str, int] | None = None     # ("knob", 3) / ("pad", 0)
@@ -119,26 +133,30 @@ class Controller:
             log.warning("Kann %s nicht schreiben: %s", self.file, e)
 
     # ----------------------------- Status -----------------------------
+    @_locked
     def info(self) -> dict:
-        return {"bank": self.bank, "banks": self.config["banks"],
-                "knobs": self.config["knobs"], "pads": self.config["pads"],
-                "modwheel": self.config["modwheel"], "picked": list(self._picked),
-                "next_bank": self.config["next_bank"],
-                "transport": self.config["transport"],
-                "takeover": self.config["takeover"],
-                "learn": list(self.learn_slot) if self.learn_slot else None,
-                "wizard": self.wizard}
+        """Kopie: wird spaeter in einem HTTP-Thread zu JSON, waehrend MIDI weiter aendert."""
+        return copy.deepcopy({"bank": self.bank, "banks": self.config["banks"],
+                               "knobs": self.config["knobs"], "pads": self.config["pads"],
+                               "modwheel": self.config["modwheel"], "picked": list(self._picked),
+                               "next_bank": self.config["next_bank"],
+                               "transport": self.config["transport"],
+                               "takeover": self.config["takeover"],
+                               "learn": list(self.learn_slot) if self.learn_slot else None,
+                               "wizard": self.wizard})
 
     def _announce(self):
         self.params.bus.publish(events.CONTROLLER, self.info())
 
     # ----------------------------- Aktionen (Web) -----------------------------
+    @_locked
     def set_bank(self, i: int):
         if 0 <= i < N_PADS and i != self.bank:
             self.bank = i
             self._picked = [False] * N_KNOBS
             self._announce()
 
+    @_locked
     def learn(self, slot: str | None, index: int = 0, wizard: bool = False):
         if slot == "next":
             self.learn_slot, self.wizard = ("next", 0), False
@@ -165,6 +183,7 @@ class Controller:
             return False
         return True
 
+    @_locked
     def role_of(self, kind: str, channel: int, number: int) -> str | None:
         """Wofuer ist dieser Eingang belegt? (Text fuer die Web-UI, z.B. 'Looper-Taste Takt +')"""
         for i, s in enumerate(self.config["transport"]):
@@ -177,6 +196,7 @@ class Controller:
             return "Weiter-Taste"
         return None
 
+    @_locked
     def set_takeover(self, mode: str):
         if mode in TAKEOVER_MODES:
             self.config["takeover"] = mode
@@ -184,9 +204,11 @@ class Controller:
             self._save()
             self._announce()
 
+    @_locked
     def uses_input(self, spec: str) -> bool:
         return any(spec in self.config[k] for k in ("knobs", "pads", "transport"))
 
+    @_locked
     def forget_input(self, spec: str):
         """Eingang wurde anderswo (MIDI-Learn am Regler) belegt -> hier freigeben."""
         changed = False
@@ -199,6 +221,7 @@ class Controller:
             self._save()
             self._announce()
 
+    @_locked
     def clear(self, slot: str, index: int):
         if slot == "next":
             self.config["next_bank"] = []
@@ -211,6 +234,7 @@ class Controller:
             self._save()
             self._announce()
 
+    @_locked
     def assign(self, bank: int, knob: int, pid: str | None):
         if 0 <= bank < N_PADS and 0 <= knob < N_KNOBS and (pid is None or pid in self.params.params):
             old = self.config["banks"][bank]["params"][knob]
@@ -221,12 +245,14 @@ class Controller:
             self._save()
             self._announce()
 
+    @_locked
     def knob_index(self, spec: str) -> int | None:
         try:
             return self.config["knobs"].index(spec)
         except ValueError:
             return None
 
+    @_locked
     def unassign_param(self, pid: str):
         """Regler aus der aktiven Bank nehmen (Rechtsklick auf "L")."""
         ps = self.config["banks"][self.bank]["params"]
@@ -238,6 +264,7 @@ class Controller:
             self._save()
             self._announce()
 
+    @_locked
     def set_bank_name(self, bank: int, name: str):
         if 0 <= bank < N_PADS:
             name = " ".join(str(name or "").split())[:24]
@@ -246,6 +273,7 @@ class Controller:
                 self._save()
                 self._announce()
 
+    @_locked
     def set_modwheel(self, pid: str | None):
         if pid is None or pid in self.params.params:
             self.config["modwheel"]["param"] = pid
@@ -287,6 +315,7 @@ class Controller:
         self._announce()
 
     # ----------------------------- Weiter-Taste -----------------------------
+    @_locked
     def next_bank(self):
         self.set_bank((self.bank + 1) % N_PADS)
 
@@ -331,10 +360,12 @@ class Controller:
                 return True
         return False
 
+    @_locked
     def transport(self, action: str):
         if self.on_transport and action in TRANSPORT:
             self.on_transport(action)
 
+    @_locked
     def handle_note_off(self, channel: int, note: int) -> bool:
         """Note-Off. True = gehoert zum Controller, nicht an die Engine."""
         if self._button_learning():
@@ -352,6 +383,7 @@ class Controller:
                 return True
         return False
 
+    @_locked
     def handle_program(self, channel: int, program: int) -> bool:
         """Program Change (manche Controller-Pads senden das). True = verarbeitet."""
         spec = f"pc:{channel}:{program}"
@@ -363,6 +395,7 @@ class Controller:
             return True
         return self._press_pad(spec)
 
+    @_locked
     def handle_note(self, channel: int, note: int, velocity: int) -> bool:
         """Note-On. True = gehoert zum Controller (Pad), nicht spielen."""
         spec = f"note:{channel}:{note}"
@@ -378,10 +411,12 @@ class Controller:
                 return True
         return self._next_input("note", channel, note, True)
 
+    @_locked
     def is_pad_note(self, channel: int, note: int) -> bool:
         return any(_matches(s, "note", channel, note)
                    for s in self.config["pads"] + self.config["next_bank"] + self.config["transport"])
 
+    @_locked
     def handle_cc(self, channel: int, cc: int, value: int) -> bool:
         """True = CC wurde hier verarbeitet."""
         x = value / 127.0

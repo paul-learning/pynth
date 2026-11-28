@@ -7,7 +7,7 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 
 ## Regeln
 - Audio-Thread: keine Locks, kein I/O, keine Logs, keine Broadcasts (Ziel, siehe ARCH-R1-6).
-- Zustand, den MIDI- und HTTP-Threads teilen, braucht ein Lock (Ziel, siehe ARCH-R1-5).
+- Zustand, den MIDI- und HTTP-Threads teilen, braucht ein Lock (siehe Threads).
 - Dateien nur ueber `storage.save_json` schreiben.
 - Neue oder umbenannte Parameter: `params.py` (+ `RENAMED`/`DROPPED`).
 - Konstanten in `_kernel.c` und Python muessen gleich sein.
@@ -16,6 +16,13 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 - Regeln stehen auf dem Server: der Browser bekommt Grenzen, Texte und abgeleitete Werte, statt sie selbst zu kennen (#74).
 - Gespeicherte Werte sind sprachneutral (`off`/`on`), die Anzeige uebersetzt (#75).
 - Refactoring-Plan und Zielstruktur: `docs/reviews/2026-11-28-r1-architecture.md`, Abschnitt Wartbarkeit (#76).
+
+## Threads
+- Audio-Callback (sounddevice): `Engine.render`, liest Werte nur als Schnappschuss, Events kommen ueber `engine.events` (Queue).
+- rtmidi, ein Thread pro Port: `MidiManager._on_message` -> `Controller`. `midi-scan`: Ports alle 3 s.
+- HTTP, ein Thread pro Anfrage (`web.py`), SSE-Verbindungen bleiben offen.
+- Hauptschleife (`app.run`): `state.json` alle 5 s. Dazu `diag`, WLAN und Update im Hintergrund.
+- Locks: `MidiManager._lock` und `Controller._lock` (RLock, immer erst MIDI, dann Controller), `EventBus._lock`. `info()` liefert Kopien, weil das JSON spaeter in einem anderen Thread entsteht.
 
 ## Vor jedem PR: kurzer Selbst-Check
 Leichtgewichtig, ein Durchgang ueber den eigenen Diff (`git diff origin/main...`), kein Agent, keine Extra-Runden.

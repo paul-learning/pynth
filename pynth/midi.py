@@ -44,17 +44,21 @@ class MidiManager:
         self.log: deque[str] = deque(maxlen=40)      # MIDI-Monitor (rohe Nachrichten)
         self._last_raw: dict[str, float] = {}
         self._stop = threading.Event()
+        # Ein rtmidi-Thread pro Port plus HTTP-Threads aendern Mapping und Learn-Zustand (#63).
+        # Reihenfolge: erst dieses Lock, dann das des Controllers (nie umgekehrt).
+        self._lock = threading.RLock()
         self._load_map()
 
     def forget_spec(self, spec: str):
         """Eingang wurde als Controller-Knob/Pad gelernt -> alte Direkt-Belegung (L) loeschen,
         sonst steuert ein Knopf je nach Weg mal das eine, mal das andere."""
         kind, _, key = spec.partition(":")
-        if kind == "cc" and key in self.mapping:
-            log.info("MIDI-Map: %s -> %s entfernt (jetzt Controller-Knob)", key, self.mapping[key])
-            del self.mapping[key]
-            self._save_map()
-            self._announce()
+        with self._lock:
+            if kind == "cc" and key in self.mapping:
+                log.info("MIDI-Map: %s -> %s entfernt (jetzt Controller-Knob)", key, self.mapping[key])
+                del self.mapping[key]
+                self._save_map()
+                self._announce()
 
     # ----------------------------- Mapping -----------------------------
     def _load_map(self):
@@ -74,20 +78,24 @@ class MidiManager:
             log.warning("Kann %s nicht schreiben: %s", self.map_file, e)
 
     def learn(self, pid: str | None):
-        self.learn_target = pid if pid in self.params.params else None
-        self._announce()
+        with self._lock:
+            self.learn_target = pid if pid in self.params.params else None
+            self._announce()
 
     def unmap(self, pid: str):
         log.info("Zuordnung von %s entfernt", pid)
-        self.mapping = {k: v for k, v in self.mapping.items() if v != pid}
-        self._save_map()
-        if self.controller:
-            self.controller.unassign_param(pid)
-        self._announce()
+        with self._lock:
+            self.mapping = {k: v for k, v in self.mapping.items() if v != pid}
+            self._save_map()
+            if self.controller:
+                self.controller.unassign_param(pid)
+            self._announce()
 
     def info(self) -> dict:
-        return {"ports": list(self.ports), "map": self.mapping,
-                "learn": self.learn_target, "last": self.last_message, "log": list(self.log)}
+        """Kopie: wird spaeter in einem HTTP-Thread zu JSON, waehrend MIDI weiter aendert."""
+        with self._lock:
+            return {"ports": list(self.ports), "map": dict(self.mapping),
+                    "learn": self.learn_target, "last": self.last_message, "log": list(self.log)}
 
     def _raw(self, msg, port: str):
         """Jede Nachricht roh in den MIDI-Monitor (Web-UI), Dauer-Nachrichten gedrosselt."""
@@ -123,6 +131,10 @@ class MidiManager:
 
     # ----------------------------- Eingang -----------------------------
     def _on_message(self, msg, port: str = ""):
+        with self._lock:
+            self._handle(msg, port)
+
+    def _handle(self, msg, port: str):
         try:
             t = msg.type
             if t in SKIP_TYPES:
@@ -208,24 +220,25 @@ class MidiManager:
             log.warning("MIDI-Scan fehlgeschlagen: %s", e)
             return
         wanted = {n for n in names if not any(n.startswith(i) for i in IGNORE_PORTS)}
-        changed = False
-        for name in list(self.ports):
+        # Neue dict-Fassung statt in-place aendern: info() liest self.ports aus anderen Threads.
+        # Ohne Lock, weil close() auf den Callback-Thread des Ports warten kann (der das Lock will).
+        ports = dict(self.ports)
+        for name in list(ports):
             if name not in wanted:
                 try:
-                    self.ports.pop(name).close()
+                    ports.pop(name).close()
                 except Exception:
                     pass
                 log.info("MIDI getrennt: %s", name)
-                changed = True
-        for name in wanted - set(self.ports):
+        for name in wanted - set(ports):
             try:
-                self.ports[name] = mido.open_input(
+                ports[name] = mido.open_input(
                     name, callback=lambda m, n=name: self._on_message(m, n))
                 log.info("MIDI verbunden: %s", name)
-                changed = True
             except Exception as e:
                 log.warning("Kann %s nicht oeffnen: %s", name, e)
-        if changed:
+        if ports.keys() != self.ports.keys():
+            self.ports = ports
             self._announce()
 
     def start(self, interval: float = 3.0):
@@ -244,7 +257,7 @@ class MidiManager:
 
     def stop(self):
         self._stop.set()
-        for p in self.ports.values():
+        for p in list(self.ports.values()):
             try:
                 p.close()
             except Exception:
