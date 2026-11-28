@@ -23,6 +23,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import events
 from .storage import load_json, save_json
 
 log = logging.getLogger("pynth.system")
@@ -127,7 +128,7 @@ class System:
             log.warning("System: %s fehlgeschlagen: %s", cmd, err)
             self.busy = None
             return {"ok": False, "error": err}
-        self.broadcast("system", {"state": cmd, "msg": MESSAGES[cmd]})
+        self.broadcast(events.SYSTEM, {"state": cmd, "msg": MESSAGES[cmd]})
         return {"ok": True, "msg": MESSAGES[cmd]}
 
     # --- Update: git pull + Neustart -------------------------------------------------
@@ -188,7 +189,7 @@ class System:
     def _say(self, msg: str, state: str = "running"):
         log.info("Update: %s", msg)
         self.update_log.append(msg)
-        self.broadcast("update", {"state": state, "msg": msg, "log": self.update_log})
+        self.broadcast(events.UPDATE, {"state": state, "msg": msg, "log": self.update_log})
 
     def _git(self, *args, timeout=30) -> subprocess.CompletedProcess:
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")

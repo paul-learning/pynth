@@ -8,9 +8,10 @@ arbeiten mit normalisierten Werten 0..1; die Umrechnung in echte Werte
 from __future__ import annotations
 
 import math
-import queue
-import threading
 from dataclasses import dataclass, field, asdict, replace
+
+from . import events
+from .events import EventBus
 
 WAVES = ("sine", "saw", "square", "triangle")
 
@@ -152,15 +153,14 @@ GROUP_LABELS = {
 
 
 class ParamStore:
-    """Haelt die aktuellen Werte und benachrichtigt Abonnenten (Web-UI)."""
+    """Haelt die aktuellen Werte und meldet Aenderungen ueber den Event-Bus (Web-UI)."""
 
-    def __init__(self):
+    def __init__(self, bus: EventBus | None = None):
+        self.bus = bus or EventBus()
         self.params = {p.id: p for p in PARAMS}
         self.values = {p.id: p.default for p in PARAMS}
         self.preset_name = "Init"
         self.dirty = False
-        self._subs: list[queue.Queue] = []
-        self._lock = threading.Lock()
 
     # --- Werte ---------------------------------------------------------
     def set(self, pid: str, value, source: str = "api") -> bool:
@@ -172,7 +172,7 @@ class ParamStore:
             return True
         self.values[pid] = v      # einzelne dict-Zuweisung ist atomar (GIL)
         self.dirty = True
-        self.broadcast("param", {"id": pid, "value": v, "source": source})
+        self.bus.publish(events.PARAM, {"id": pid, "value": v, "source": source})
         return True
 
     def set_norm(self, pid: str, x: float, source: str = "midi") -> bool:
@@ -187,7 +187,7 @@ class ParamStore:
         if name:
             self.preset_name = name
         self.dirty = True
-        self.broadcast("values", {"values": dict(self.values), "preset": self.preset_name})
+        self.bus.publish(events.VALUES, {"values": dict(self.values), "preset": self.preset_name})
 
     def schema(self) -> list[dict]:
         return [asdict(self.params[p.id]) for p in PARAMS]
@@ -204,7 +204,7 @@ class ParamStore:
         np_ = replace(p, min=round(lo, 3), max=round(hi, 3))
         self.params[pid] = np_
         self.dirty = True
-        self.broadcast("schema", asdict(np_))
+        self.bus.publish(events.SCHEMA, asdict(np_))
         self.set(pid, self.values[pid], source="range")    # aktuellen Wert in den Bereich holen
         return True
 
@@ -217,24 +217,3 @@ class ParamStore:
         base = {p.id: p for p in PARAMS}
         return {pid: [p.min, p.max] for pid, p in self.params.items()
                 if p.limits and (p.min, p.max) != (base[pid].min, base[pid].max)}
-
-    # --- Events fuer Web-UI (Server-Sent Events) ------------------------
-    def subscribe(self) -> queue.Queue:
-        q: queue.Queue = queue.Queue(maxsize=500)
-        with self._lock:
-            self._subs.append(q)
-        return q
-
-    def unsubscribe(self, q):
-        with self._lock:
-            if q in self._subs:
-                self._subs.remove(q)
-
-    def broadcast(self, event: str, data):
-        with self._lock:
-            subs = list(self._subs)
-        for q in subs:
-            try:
-                q.put_nowait((event, data))
-            except queue.Full:
-                pass
