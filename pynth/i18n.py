@@ -214,8 +214,9 @@ EN = {
     "Muster": "Pattern",
     "Arp an": "Arp on",
     "Arp aus": "Arp off",
-    "Arpeggiator an/aus (Tempo = BPM, Muster und Teilung in der Detail-Ansicht)":
-        "Arpeggiator on/off (tempo = BPM, pattern and division in the detail view)",
+    "Arp Hold": "Arp hold",
+    "Arpeggiator: aus → an → Hold (Tempo = BPM, Muster und Teilung in der Detail-Ansicht)":
+        "Arpeggiator: off → on → hold (tempo = BPM, pattern and division in the detail view)",
     "hoch": "up",
     "runter": "down",
     "hoch-runter": "up-down",

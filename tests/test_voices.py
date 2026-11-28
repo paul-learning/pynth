@@ -84,3 +84,14 @@ def test_no_glide_by_default():
     vs.note_on(60, 100, p)
     vs.note_on(72, 100, p)
     assert all(v.pitch == v.note for v in vs.active())
+
+
+def test_switch_poly_to_mono_with_held_chord_releases_everything():
+    """Regression: Akkord poly gehalten, auf mono umgeschaltet, Tasten los -> eine Stimme blieb haengen."""
+    vs, p = make()
+    for n in (67, 62, 60, 65):
+        vs.note_on(n, 100, p)
+    p["voice.mode"] = "mono"
+    for n in (65, 67, 60, 62):
+        vs.note_off(n, p)
+    assert not [v for v in vs.active() if not v.released]

@@ -399,12 +399,12 @@ Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
   gedrückte Taste gewinnt, Loslassen springt zur noch gehaltenen zurück). Legato (nur mono):
   gebundene Noten schlagen die Hüllkurve nicht neu an. Glide 0–1 s: die Tonhöhe gleitet von der
   zuletzt gespielten Note, auch polyphon.
-* **Arpeggiator** (Detail-Ansicht, an/aus auch im Looper-Streifen der Live-Ansicht): gehaltene
+* **Arpeggiator** (Detail-Ansicht, „Arp“ auch im Looper-Streifen der Live-Ansicht): gehaltene
   Tasten laufen als Muster hoch / runter / hoch-runter / Zufall über 1–3 Oktaven, Teilung 1/4,
   1/8, 1/16 oder 1/8 triolisch, Gate 50 %. Tempo ist der BPM-Regler des Loopers; läuft der
-  Looper, liegen die Schritte auf seinem Raster. Hold: das Muster läuft nach dem Loslassen
-  weiter, der nächste Akkord ersetzt es. Der Looper nimmt die Arp-Noten auf (was man hört).
-  Alle Regler per „L“ auf einen Knob legbar, Arp an/aus auch auf eine Taste, die CC sendet.
+  Looper, liegen die Schritte auf seinem Raster. Ein Regler „Arp“ mit aus / an / Hold, also
+  reicht ein Knob. Hold: das Muster läuft nach dem Loslassen weiter, der nächste Akkord ersetzt
+  es. Der Looper nimmt die Arp-Noten auf (was man hört). Alle Regler per „L“ auf einen Knob legbar.
 
 ## Dateien
 

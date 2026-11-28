@@ -152,8 +152,8 @@ class Voices:
         if p.get("voice.mode") == "mono" and stack:
             v = self._mono_voice(src)
             if v is not None and v.note == note:    # zur zuletzt gedrueckten, noch gehaltenen Taste zurueck
-                self._mono_to(v, stack[-1], p)
-                return
+                self._mono_to(v, stack[-1], p)      # (weiter unten: andere Stimmen mit der Note, z.B. noch
+                                                    # aus poly vor dem Umschalten, klingen aus)
         for v in self.list:
             if v.active and v.note == note and v.src == src and not v.released:
                 if self.pedal and src == 0:         # Pedal gilt nur live (der Looper nimmt es mit auf)
