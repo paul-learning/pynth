@@ -143,6 +143,8 @@
   #updlog { background:#0e1013; border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:8px 0 0;
             max-height:240px; overflow:auto; font-size:12px; white-space:pre-wrap; user-select:text; }
   #updlog:empty { display:none; }
+  .diag { background:#0e1013; border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:0;
+          font-size:12px; white-space:pre-wrap; user-select:text; }
   #updlog.err { border-color:var(--learn); }
 
   /* --- Live-Ansicht: nur die 8 Knobs der aktiven Bank, groß fürs Tablet --- */
@@ -382,6 +384,10 @@
     <input type="password" id="updpin" placeholder="PIN" size="8" inputmode="numeric" autocomplete="off">
     <button id="updgo" type="submit">Update holen + neu starten</button></form>
   <pre id="updlog"></pre>
+  <h2 style="margin-top:14px">Diagnose</h2>
+  <p class="legend" style="margin-top:0">Wenn die UI hinterherhinkt: hier sieht man, ob es am Pi oder am Browser liegt.
+     Alle 2 s neu, nur solange diese Karte offen ist.</p>
+  <pre id="diag" class="diag">...</pre>
 </details>
 </div>
 <script>
@@ -406,8 +412,14 @@ function fmt(p, v) {
   return s + (p.unit ? ' ' + p.unit : '');
 }
 
-const post = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'},
-                                        body: JSON.stringify(body || {})}).then(r => r.json());
+// Browser-Seite der Diagnose: Antwortzeit der Anfragen an den Pi und Haenger im Browser selbst
+const bdiag = {rtt: 0, rttMax: 0, n: 0, stall: 0};
+const post = (url, body) => { const t0 = performance.now();
+  return fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})})
+    .then(r => { const dt = performance.now() - t0; bdiag.rtt += dt; bdiag.n++; bdiag.rttMax = Math.max(bdiag.rttMax, dt);
+                 return r.json(); }); };
+{ let tick = performance.now();       // Timer kommt zu spaet = Browser war mit etwas anderem beschaeftigt
+  setInterval(() => { const now = performance.now(); bdiag.stall = Math.max(bdiag.stall, now - tick - 500); tick = now; }, 500); }
 
 // Slider-Updates drosseln (max ~30/s pro Regler), letzter Wert gewinnt immer
 const pending = {}, timers = {};
@@ -999,8 +1011,30 @@ $('#updform').onsubmit = async e => {
   if (!r.ok) { m.className = 'err'; m.textContent = r.error; $('#updgo').disabled = false; }
 };
 const loadSys = () => fetch('/api/system').then(r => r.json()).then(setSys).catch(() => {});
+let diagTimer = null;
+async function loadDiag() {
+  const t0 = performance.now();
+  let d; try { d = await (await fetch('/api/diag')).json(); } catch (e) { $('#diag').textContent = 'Pi antwortet nicht'; return; }
+  const ping = performance.now() - t0, L = [];
+  if (d.cpu_pynth === undefined) L.push('Pi: noch keine Messung (2 s warten)');
+  else {
+    L.push(`Pi:      CPU pynth ${d.cpu_pynth}% (max ${d.cpu_cores * 100}%)` + (d.cpu_total !== undefined ? `, Pi gesamt ${d.cpu_total}%` : ''));
+    L.push(`Audio:   Last ${d.audio_load}%, Spitze ${d.audio_peak}%, Underruns ${d.underruns}`);
+    L.push(`Python:  Verzögerung ${d.lag_ms} ms, max ${d.lag_max_ms} ms` + (d.lag_max_ms > 50 ? '  ← Pi zu langsam für die UI' : ''));
+    const hw = [d.temp_c !== undefined ? `${d.temp_c} °C` : '', d.mhz ? `${d.mhz} MHz` : '',
+                d.throttled ? 'GEDROSSELT' : '', d.undervolt ? 'UNTERSPANNUNG (Netzteil)' : ''].filter(x => x);
+    if (hw.length) L.push('Hardware: ' + hw.join(', '));
+    L.push(`Offene Browser-Verbindungen: ${d.clients}` + (d.clients > 2 ? '  ← alte Tabs schließen' : ''));
+  }
+  const avg = bdiag.n ? bdiag.rtt / bdiag.n : 0;
+  L.push(`Browser: Ping ${ping.toFixed(0)} ms, Regler-Anfragen ${avg.toFixed(0)} ms (max ${bdiag.rttMax.toFixed(0)} ms), `
+    + `Hänger ${Math.max(0, bdiag.stall).toFixed(0)} ms` + (bdiag.stall > 100 ? '  ← Browser/Gerät überlastet' : ''));
+  Object.assign(bdiag, {rtt: 0, rttMax: 0, n: 0, stall: 0});
+  $('#diag').textContent = L.join('\n');
+}
 $('#sys').addEventListener('toggle', () => {
-  if ($('#sys').open) loadSys(); });
+  clearInterval(diagTimer); diagTimer = null;
+  if ($('#sys').open) { loadSys(); loadDiag(); diagTimer = setInterval(loadDiag, 2000); } });
 async function sysPower(cmd, question) {
   if (!confirm(question)) return;
   const m = $('#sysmsg'); m.className = ''; m.textContent = '...';

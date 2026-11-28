@@ -27,6 +27,7 @@ POST /api/wifi/connect{"ssid": "MeinWLAN", "password": "..."}  verbindet im Hint
 POST /api/wifi/hotspot                                    Hotspot jetzt starten
 POST /api/wifi/known                                      Hotspot aus, bekanntes WLAN suchen (sonst Hotspot wieder an)
 POST /api/wifi/rescan                                     WLAN-Liste neu (im Hotspot ca. 20 s weg)
+GET  /api/diag        Diagnose: CPU, Audio-Last, Python-Verzoegerung, Temperatur (siehe diag.py)
 GET  /api/system      {"setup": true, "busy": null}       Ausschalten/Neustart eingerichtet?
 POST /api/system/poweroff                                 Zustand sichern, Pi ausschalten
 POST /api/system/reboot                                   Zustand sichern, Pi neu starten
@@ -63,6 +64,8 @@ class App:
         self.audio_info = audio_info
         from .wifi import Wifi
         self.wifi = Wifi(on_change=lambda st: params.broadcast("wifi", st))
+        from .diag import Diag
+        self.diag = Diag(engine, subscribers=lambda: len(params._subs))
         from .system import System
 
         def before_shutdown():
@@ -129,6 +132,8 @@ def make_handler(app: App):
                 self._json(app.state())
             elif self.path == "/api/wifi":
                 self._json(app.wifi.status())
+            elif self.path == "/api/diag":
+                self._json({**app.diag.snap, "text": app.diag.text()})
             elif self.path == "/api/system":
                 self._json(app.system.status())
             elif self.path == "/api/events":

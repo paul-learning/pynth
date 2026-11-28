@@ -142,7 +142,8 @@ class Engine:
         self.looper = Looper(samplerate, notify=lambda info: params.broadcast("looper", info))
         self._click_snd = (_click_sound(samplerate, 1000.0, 0.6), _click_sound(samplerate, 1600.0, 1.0))
         self._click_tail: list = []
-        self.stats = {"load": 0.0, "voices": 0, "peak": 0.0, "blocks": 0, "underruns": 0}
+        self.stats = {"load": 0.0, "voices": 0, "peak": 0.0, "blocks": 0, "underruns": 0,
+                      "load_max": 0.0}
 
     # ---------- thread-sichere Steuerung (MIDI-Thread, Web-Thread) ----------
     def note_on(self, note: int, velocity: int = 100):
@@ -388,7 +389,10 @@ class Engine:
 
         dur = n / self.sr
         st = self.stats
-        st["load"] = 0.8 * st["load"] + 0.2 * ((time.perf_counter() - t0) / dur)
+        inst = (time.perf_counter() - t0) / dur
+        st["load"] = 0.8 * st["load"] + 0.2 * inst
+        if inst > st["load_max"]:
+            st["load_max"] = inst               # Spitze, setzt die Diagnose regelmaessig zurueck
         st["voices"] = sum(1 for v in self.voices if v.active)
         st["peak"] = float(np.max(np.abs(out))) if n else 0.0
         st["blocks"] += 1
