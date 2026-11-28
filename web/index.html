@@ -88,7 +88,8 @@
   #lplay.on { background:#46a758; border-color:#46a758; }
   #lrec.armed { background:var(--learn); border-color:var(--learn); color:#fff; animation:blink 1s infinite; }
   #lbar { position:relative; height:12px; background:#0e1013; border:1px solid var(--line); border-radius:4px; margin:10px 0 6px; overflow:hidden; }
-  #lbar div { height:100%; width:0; background:var(--acc); }
+  /* Fortschritt per transform statt width: der Browser muss pro Bild nichts neu layouten */
+  #lbar div { height:100%; width:100%; background:var(--acc); transform:scaleX(0); transform-origin:left; will-change:transform; }
   /* Takt-/Schlag-Striche ueber dem Fortschritt (--nb = Takte), gilt fuer alle Loop-Balken */
   .ticks::after { content:''; position:absolute; inset:0; pointer-events:none;
     background:repeating-linear-gradient(to right, transparent 0 calc(100% / var(--nb, 4) - 2px), #0e1013 0 calc(100% / var(--nb, 4))),
@@ -109,7 +110,7 @@
   #lmstop.on { color:var(--fg); border-color:var(--dim); }
   #loopmini .lmbox { display:flex; flex-direction:column; gap:3px; width:110px; }
   #lmbar { position:relative; height:6px; background:#0e1013; border-radius:3px; overflow:hidden; }
-  #lmbar div { position:absolute; left:0; top:0; bottom:0; width:0; background:var(--lc); }
+  #lmbar div { position:absolute; left:0; top:0; bottom:0; width:100%; background:var(--lc); transform:scaleX(0); transform-origin:left; will-change:transform; }
   #lmtxt { font-size:11px; font-variant-numeric:tabular-nums; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #loopmini.rec { --lc:var(--learn); border-color:var(--learn); }
   #loopmini.play { --lc:#46a758; border-color:#46a758; }
@@ -223,7 +224,7 @@
   #lldots i:first-child { border-color:var(--dim); }
   #lldots i.on { background:var(--lc); border-color:var(--lc); }
   #llbar { position:relative; height:clamp(14px, calc(2 * var(--u)), 24px); background:#0e1013; border-radius:6px; overflow:hidden; }
-  #llbar div { position:absolute; left:0; top:0; bottom:0; width:0; background:var(--lc); }
+  #llbar div { position:absolute; left:0; top:0; bottom:0; width:100%; background:var(--lc); transform:scaleX(0); transform-origin:left; will-change:transform; }
   #liveloop .lset { display:grid; grid-template-columns:repeat(2, auto); gap:6px; align-content:center; }
   #liveloop .lset > * { min-height:40px; font-size:clamp(13px, calc(1.8 * var(--u)), 20px); font-weight:700; white-space:nowrap;
                         border-radius:8px; padding:4px 10px; display:flex; align-items:center; justify-content:center; gap:6px; }
@@ -606,16 +607,22 @@ function drawLooper() {
     pos = '1.1'; mini = s === 'stopped' ? `■ ${loopBars()} Takte bereit` : 'Looper leer';
   }
   const col = s === 'recording' || s === 'overdub' || s === 'countin' ? 'var(--learn)' : s === 'playing' ? '#46a758' : 'var(--acc)';
-  $('#lbar div').style.width = (frac * 100) + '%'; $('#lbar div').style.background = col;
-  $('#lmbar div').style.width = (frac * 100) + '%';
-  $('#llbar div').style.width = (frac * 100) + '%';
-  $('#lmtxt').textContent = mini;
-  $('#llpos').textContent = pos;
-  $('#llstate').textContent = LOOP_SHORT[s] + (loop.notes ? ` · ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : '');
-  [...$('#lldots').children].forEach((d, i) => d.classList.toggle('on', i === beat));
-  $('#ltext').textContent = LOOP_TXT[s] + (loop.notes ? `  ·  ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : '')
-    + (loopRunning() && s !== 'countin' ? `  ·  Takt ${pos.replace('.', ', Schlag ')}` : '');
+  // Laeuft 60x pro Sekunde: nur schreiben, was sich geaendert hat (sonst rechnet der Browser
+  // jedes Bild die ganze Seite neu aus und die UI kommt nicht mehr hinterher)
+  const sc = `scaleX(${frac.toFixed(4)})`;
+  for (const el of loopEls.bars) setStyle(el, 'transform', sc);
+  setStyle(loopEls.bars[0], 'background', col);
+  setText(loopEls.mini, mini);
+  setText(loopEls.pos, pos);
+  setText(loopEls.state, LOOP_SHORT[s] + (loop.notes ? ` · ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : ''));
+  if (beat !== loopEls.beat) { loopEls.beat = beat; loopEls.dots.forEach((d, i) => d.classList.toggle('on', i === beat)); }
+  setText(loopEls.text, LOOP_TXT[s] + (loop.notes ? `  ·  ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : '')
+    + (loopRunning() && s !== 'countin' ? `  ·  Takt ${pos.replace('.', ', Schlag ')}` : ''));
 }
+const loopEls = {bars: [$('#lbar div'), $('#lmbar div'), $('#llbar div')], mini: $('#lmtxt'), pos: $('#llpos'),
+  state: $('#llstate'), dots: [...$('#lldots').children], text: $('#ltext'), beat: null};
+function setText(el, t) { if (el._t !== t) { el._t = t; el.textContent = t; } }
+function setStyle(el, k, v) { const c = el._s || (el._s = {}); if (c[k] !== v) { c[k] = v; el.style[k] = v; } }
 let loopAnim = false;
 function animLooper() {
   if (loopAnim) return; loopAnim = true;
