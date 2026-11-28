@@ -26,12 +26,12 @@ async function init() {
   es.addEventListener('system', e => showSystem(JSON.parse(e.data)));
   es.addEventListener('update', e => showUpdate(JSON.parse(e.data)));
   let lost = false;
-  es.onerror = () => { lost = true; $('#status').textContent = 'Verbindung weg - versuche neu ...'; };
+  es.onerror = () => { lost = true; $('#status').textContent = tr('Verbindung weg - versuche neu ...'); };
   es.onopen = () => { if (lost) location.reload(); };   // z.B. nach Neustart/Update: alles frisch laden
 }
 
 $('#presets').onchange = e => { if (e.target.value) post('/api/preset/load', {name: e.target.value}); };
-$('#save').onclick = () => post('/api/preset/save', {name: $('#pname').value || 'Unbenannt'});
+$('#save').onclick = () => post('/api/preset/save', {name: $('#pname').value || tr('Unbenannt')});
 $('#del').onclick = () => { const n = $('#presets').value || $('#pname').value; if (n) post('/api/preset/delete', {name: n}); };
 $('#panic').onclick = () => post('/api/panic');
 

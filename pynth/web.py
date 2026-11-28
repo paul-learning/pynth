@@ -3,6 +3,7 @@
 GET  /                 -> Web-UI
 GET  /manifest.webmanifest, /icon-192.png, ...  -> Web-App-Manifest + Icons (Home-Bildschirm)
 GET  /app.css, /js/*.js -> Code der Web-UI (feste Liste UI_FILES)
+GET  /js/texts.js      -> Uebersetzungen aus pynth/i18n.py
 GET  /api/state        -> Schema, Werte, Presets, MIDI-Status
 GET  /api/events       -> Server-Sent Events (Live-Updates, z.B. wenn ein MIDI-Knopf dreht)
 POST /api/param        {"id": "filter.cutoff", "value": 1200}  oder  {"id":..., "norm": 0.5}
@@ -54,7 +55,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import events
+from . import events, i18n
 from .looper import COMMANDS as LOOPER_COMMANDS
 from .params import GROUP_LABELS
 
@@ -72,6 +73,8 @@ STATIC = {
 UI_FILES = {"/app.css": "text/css; charset=utf-8"} | {
     f"/js/{n}.js": "text/javascript; charset=utf-8"
     for n in ("core", "ctrl", "looper", "live", "main", "wifi", "system")}
+# Uebersetzungen (#40): aus pynth/i18n.py erzeugt, in index.html vor core.js
+TEXTS_JS = "/js/texts.js"
 
 
 # Namen, unter denen die Web-UI erreichbar ist (zusaetzlich: jede IP-Adresse, --allow-host)
@@ -196,6 +199,14 @@ def make_handler(app: App):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")      # nach Update immer die neue UI
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path == TEXTS_JS:
+                body = i18n.js_source().encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)

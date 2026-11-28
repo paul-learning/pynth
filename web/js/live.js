@@ -25,12 +25,12 @@ function buildLive() {
   bank.params.forEach((pid, i) => {
     const p = pid && schema[pid], t = document.createElement('div');
     t.className = 'lk' + (p ? '' : ' empty');
-    if (!p) { t.innerHTML = `<div class="no"><span>K${i + 1}</span></div><div class="nm">frei</div>`; grid.appendChild(t); return; }
+    if (!p) { t.innerHTML = `<div class="no"><span>K${i + 1}</span></div><div class="nm">${tr('frei')}</div>`; grid.appendChild(t); return; }
     const pk = ctrl.takeover === 'pickup'
-      ? `<span class="pk ${ctrl.picked[i] ? 'ok' : 'no2'}">${ctrl.picked[i] ? '● greift' : '○ abholen'}</span>` : '';
+      ? `<span class="pk ${ctrl.picked[i] ? 'ok' : 'no2'}">${tr(ctrl.picked[i] ? '● greift' : '○ abholen')}</span>` : '';
     t.innerHTML = `<div class="no"><span>K${i + 1}</span>${pk}</div>`
-      + `<div class="grp">${esc((window.groupLabels || {})[p.group] || p.group)}</div>`
-      + `<div class="nm">${esc(p.label)}</div>`
+      + `<div class="grp">${esc(tr((window.groupLabels || {})[p.group] || p.group))}</div>`
+      + `<div class="nm">${esc(tr(p.label))}</div>`
       + (p.choices.length   // Auswahl-Regler (z.B. Wellenform): alle Optionen zeigen, gewählte markiert
         ? `<div class="opts">${p.choices.map(c => `<span data-v="${esc(c)}">${esc(label(p, c))}</span>`).join('')}</div>`
         : `<div class="dz"><div class="v"></div><div class="bar"><div></div></div></div>`);
@@ -85,14 +85,14 @@ function liveTouch(t, p) {
 function setTouch(on) {
   document.body.classList.toggle('touch', on);
   $('#touchbtn').classList.toggle('on', on);
-  $('#touchbtn').textContent = on ? '✋ Touch an' : '✋ Touch aus';
+  $('#touchbtn').textContent = tr(on ? '✋ Touch an' : '✋ Touch aus');
   try { localStorage.setItem('pynthTouch', on ? '1' : ''); } catch (e) {}
 }
 $('#touchbtn').onclick = () => setTouch(!touchOn());
 try { setTouch(!!localStorage.getItem('pynthTouch')); } catch (e) { setTouch(false); }
 function setView(live) {
   document.body.classList.toggle('live', live);
-  $('#viewbtn').textContent = live ? 'Detail-Ansicht' : 'Live-Ansicht';
+  $('#viewbtn').textContent = tr(live ? 'Detail-Ansicht' : 'Live-Ansicht');
   try { localStorage.setItem('pynthView', live ? 'live' : 'detail'); } catch (e) {}
 }
 $('#bankname').onchange = e => post('/api/ctrl/bankname', {bank: +e.target.dataset.bank, name: e.target.value});
@@ -110,7 +110,7 @@ $('#viewbtn').onclick = () => setView(!document.body.classList.contains('live'))
   if (enter && !standalone) {
     fsb.hidden = false;
     fsb.onclick = () => { try { const r = fsEl() ? exit() : enter(); if (r && r.catch) r.catch(() => {}); } catch (e) {} };
-    const upd = () => { fsb.textContent = fsEl() ? '✕' : '⛶'; fsb.title = fsEl() ? 'Vollbild beenden' : 'Vollbild (blendet die Browser-Leisten aus)'; };
+    const upd = () => { fsb.textContent = fsEl() ? '✕' : '⛶'; fsb.title = tr(fsEl() ? 'Vollbild beenden' : 'Vollbild (blendet die Browser-Leisten aus)'); };
     document.addEventListener('fullscreenchange', upd); document.addEventListener('webkitfullscreenchange', upd);
   }
 }

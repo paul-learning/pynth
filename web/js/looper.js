@@ -37,12 +37,12 @@ function setLooper(d) {
 }
 // Takte, BPM, Click, Quantisierung (ändern sich als Parameter, nicht als Looper-Zustand)
 function drawLoopSettings() {
-  const n = loopBars(), txt = n === 1 ? '1 Takt' : `${n} Takte`;
+  const n = loopBars(), txt = n === 1 ? tr('1 Takt') : tr('{n} Takte', {n});
   $('#lbarsval').textContent = txt; $('#llbarsv').textContent = txt;
   for (const el of [$('#lbar'), $('#llbar')]) el.style.setProperty('--nb', n);
   $('#llbpm').textContent = `${Math.round(loopBpm())} BPM`;
   const click = values['looper.click'] === 'on', q = values['looper.quantize'] || 'off';
-  $('#llclick').textContent = click ? 'Click an' : 'Click aus'; $('#llclick').classList.toggle('on', click);
+  $('#llclick').textContent = tr(click ? 'Click an' : 'Click aus'); $('#llclick').classList.toggle('on', click);
   $('#llq').textContent = 'Q ' + fmt(schema['looper.quantize'], q); $('#llq').classList.toggle('on', q !== 'off');
   $('#lbm').disabled = $('#llbm').disabled = n <= 1;
   $('#lbp').disabled = $('#llbp').disabled = n >= maxBars();
@@ -52,13 +52,13 @@ function drawLooper() {
   const s = loop.state, p = loopPos(), BEATS = loopBeats(), L = loopBars() * BEATS;
   let frac = 0, pos = '', beat = -1, mini = '';
   if (s === 'countin') {
-    beat = Math.max(0, Math.floor(p + BEATS)); pos = `– ${BEATS - beat}`; mini = `● Vorzähler ${BEATS - beat}`;
+    beat = Math.max(0, Math.floor(p + BEATS)); pos = `– ${BEATS - beat}`; mini = tr('● Vorzähler {n}', {n: BEATS - beat});
   } else if (loopRunning()) {
     const bar = Math.floor(p / BEATS), bt = Math.floor(p % BEATS);
     frac = p / L; beat = bt; pos = `${bar + 1}.${bt + 1}`;
     mini = (s === 'playing' ? '▶ ' : '● ') + `${pos} / ${loopBars()}`;
   } else {
-    pos = '1.1'; mini = s === 'stopped' ? `■ ${loopBars()} Takte bereit` : 'Looper leer';
+    pos = '1.1'; mini = s === 'stopped' ? tr('■ {n} Takte bereit', {n: loopBars()}) : tr('Looper leer');
   }
   const col = s === 'recording' || s === 'overdub' || s === 'countin' ? 'var(--learn)' : s === 'playing' ? '#46a758' : 'var(--acc)';
   // Laeuft 60x pro Sekunde: nur schreiben, was sich geaendert hat (sonst rechnet der Browser
@@ -68,10 +68,11 @@ function drawLooper() {
   setStyle(loopEls.bars[0], 'background', col);
   setText(loopEls.mini, mini);
   setText(loopEls.pos, pos);
-  setText(loopEls.state, loop.label + (loop.notes ? ` · ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : ''));
+  const notes = loop.notes ? tr(loop.notes === 1 ? '{n} Note' : '{n} Noten', {n: loop.notes}) : '';
+  setText(loopEls.state, tr(loop.label) + (notes ? ' · ' + notes : ''));
   if (beat !== loopEls.beat) { loopEls.beat = beat; loopEls.dots.forEach((d, i) => d.classList.toggle('on', i === beat)); }
-  setText(loopEls.text, loop.text + (loop.notes ? `  ·  ${loop.notes} ${loop.notes === 1 ? 'Note' : 'Noten'}` : '')
-    + (loopRunning() && s !== 'countin' ? `  ·  Takt ${pos.replace('.', ', Schlag ')}` : ''));
+  setText(loopEls.text, tr(loop.text) + (notes ? '  ·  ' + notes : '')
+    + (loopRunning() && s !== 'countin' ? '  ·  ' + tr('Takt {bar}, Schlag {beat}', {bar: pos.split('.')[0], beat: pos.split('.')[1]}) : ''));
 }
 const loopEls = {bars: [$('#lbar div'), $('#lmbar div'), $('#llbar div')], mini: $('#lmtxt'), pos: $('#llpos'),
   state: $('#llstate'), dots: [...$('#lldots').children], text: $('#ltext'), beat: null};
@@ -118,7 +119,7 @@ function buildTransport() {
     const s = ctrl.transport[i], armed = ctrl.learn && ctrl.learn[0] === 'transport' && ctrl.learn[1] === i;
     const b = document.createElement('button');
     b.className = 'slot' + (armed ? ' armed' : '') + (s ? '' : ' unset');
-    b.textContent = armed ? `${name}: Taste drücken ...` : `${name}: ${specLabel(s)}`;
+    b.textContent = armed ? tr('{name}: Taste drücken ...', {name: tr(name)}) : `${tr(name)}: ${specLabel(s)}`;
     b.onclick = () => post('/api/ctrl/learn', armed ? {slot: null} : {slot: 'transport', index: i});
     b.oncontextmenu = e => { e.preventDefault(); post('/api/ctrl/clear', {slot: 'transport', index: i}); };
     el.appendChild(b);
