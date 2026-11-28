@@ -1,11 +1,11 @@
 """Event-Bus fuer Live-Meldungen an die Browser (Server-Sent Events, /api/events).
 
-Alle Event-Namen stehen hier an einer Stelle; `web/index.html` hoert genau auf diese
+Alle Event-Namen stehen hier an einer Stelle; `web/js/main.js` hoert genau auf diese
 (Test: tests/test_events.py). Wer etwas melden will, ruft `bus.publish(NAME, daten)`.
 
 Jeder Browser hat eine eigene Queue. Laeuft sie voll (Browser haengt), wird er
 getrennt statt still Events zu verlieren: der Browser verbindet neu und laedt dabei
-alles frisch (`es.onopen` in index.html).
+alles frisch (`es.onopen` in web/js/main.js).
 """
 from __future__ import annotations
 

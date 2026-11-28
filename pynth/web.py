@@ -2,6 +2,7 @@
 
 GET  /                 -> Web-UI
 GET  /manifest.webmanifest, /icon-192.png, ...  -> Web-App-Manifest + Icons (Home-Bildschirm)
+GET  /app.css, /js/*.js -> Code der Web-UI (feste Liste UI_FILES)
 GET  /api/state        -> Schema, Werte, Presets, MIDI-Status
 GET  /api/events       -> Server-Sent Events (Live-Updates, z.B. wenn ein MIDI-Knopf dreht)
 POST /api/param        {"id": "filter.cutoff", "value": 1200}  oder  {"id":..., "norm": 0.5}
@@ -66,6 +67,11 @@ STATIC = {
     "/icon-512.png": "image/png",
     "/apple-touch-icon.png": "image/png",
 }
+# Code der Web-UI (feste Liste, Reihenfolge wie in index.html). Ohne Cache, wie index.html:
+# nach einem Update soll der Browser sofort den neuen Stand laden.
+UI_FILES = {"/app.css": "text/css; charset=utf-8"} | {
+    f"/js/{n}.js": "text/javascript; charset=utf-8"
+    for n in ("core", "ctrl", "looper", "live", "main", "wifi", "system")}
 
 
 # Namen, unter denen die Web-UI erreichbar ist (zusaetzlich: jede IP-Adresse, --allow-host)
@@ -193,14 +199,15 @@ def make_handler(app: App):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            elif self.path in STATIC:
+            elif self.path in STATIC or self.path in UI_FILES:
                 try:
                     body = (app.web_dir / self.path.lstrip("/")).read_bytes()
                 except OSError:
                     return self._json({"error": "not found"}, 404)
+                ui_code = self.path in UI_FILES
                 self.send_response(200)
-                self.send_header("Content-Type", STATIC[self.path])
-                self.send_header("Cache-Control", "max-age=86400")
+                self.send_header("Content-Type", UI_FILES[self.path] if ui_code else STATIC[self.path])
+                self.send_header("Cache-Control", "no-cache" if ui_code else "max-age=86400")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
