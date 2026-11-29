@@ -94,6 +94,7 @@ function setView(live) {
   document.body.classList.toggle('live', live);
   $('#viewbtn').textContent = tr(live ? 'Detail-Ansicht' : 'Live-Ansicht');
   try { localStorage.setItem('pynthView', live ? 'live' : 'detail'); } catch (e) {}
+  stayAwake();
 }
 $('#bankname').onchange = e => post('/api/ctrl/bankname', {bank: +e.target.dataset.bank, name: e.target.value});
 $('#bankname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
@@ -110,8 +111,41 @@ $('#viewbtn').onclick = () => setView(!document.body.classList.contains('live'))
   if (enter && !standalone) {
     fsb.hidden = false;
     fsb.onclick = () => { try { const r = fsEl() ? exit() : enter(); if (r && r.catch) r.catch(() => {}); } catch (e) {} };
-    const upd = () => { fsb.textContent = fsEl() ? '✕' : '⛶'; fsb.title = tr(fsEl() ? 'Vollbild beenden' : 'Vollbild (blendet die Browser-Leisten aus)'); };
+    const upd = () => { fsb.textContent = fsEl() ? '✕' : '⛶'; fsb.title = tr(fsEl() ? 'Vollbild beenden' : 'Vollbild (blendet die Browser-Leisten aus)'); stayAwake(); };
     document.addEventListener('fullscreenchange', upd); document.addEventListener('webkitfullscreenchange', upd);
   }
 }
+// Display anlassen, solange die Live-Ansicht maximiert ist (Vollbild oder vom Home-Bildschirm).
+// Die Wake-Lock-API gibt es nur über HTTPS; im LAN (http) läuft stattdessen ein stilles,
+// fast unsichtbares Video in Schleife, dabei lässt der Browser das Display ebenfalls an.
+let wakeLock = null, wakeVideo = null, wakeApi = !!(navigator.wakeLock && window.isSecureContext);
+function wantAwake() {
+  const maxed = document.fullscreenElement || document.webkitFullscreenElement
+    || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+  return !!maxed && document.body.classList.contains('live') && document.visibilityState === 'visible';
+}
+function stayAwake() {
+  const on = wantAwake();
+  if (wakeApi) {
+    if (on && !wakeLock) {
+      wakeLock = 'pending';
+      navigator.wakeLock.request('screen').then(l => {
+        wakeLock = l; l.onrelease = () => { wakeLock = null; };
+        if (!wantAwake()) l.release();
+      }).catch(() => { wakeLock = null; wakeApi = false; stayAwake(); });   // abgelehnt: Video nehmen
+    } else if (!on && wakeLock && wakeLock !== 'pending') wakeLock.release();
+    return;
+  }
+  if (on && !wakeVideo) {
+    wakeVideo = document.createElement('video');
+    wakeVideo.id = 'wachvideo'; wakeVideo.src = '/wach.mp4';
+    wakeVideo.muted = true; wakeVideo.loop = true; wakeVideo.playsInline = true;
+    wakeVideo.setAttribute('playsinline', ''); wakeVideo.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(wakeVideo);
+  }
+  if (!wakeVideo) return;
+  if (on) { const r = wakeVideo.play(); if (r && r.catch) r.catch(() => {}); }
+  else wakeVideo.pause();
+}
+document.addEventListener('visibilitychange', stayAwake);
 try { setView(localStorage.getItem('pynthView') === 'live'); } catch (e) { setView(false); }

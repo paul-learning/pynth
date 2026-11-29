@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from pynth.params import PARAMS
-from pynth.web import TEXTS_JS, UI_FILES
+from pynth.web import STATIC, TEXTS_JS, UI_FILES
 
 ROOT = Path(__file__).resolve().parent.parent
 XS = [0.0, 0.001, 0.1, 0.25, 0.333, 0.5, 0.6667, 0.75, 0.9, 0.999, 1.0]
@@ -22,6 +22,12 @@ def test_ui_files_match_index_and_disk():
     assert linked == list(UI_FILES)                 # gleiche Liste, gleiche Reihenfolge
     on_disk = {"/" + str(p.relative_to(ROOT / "web")) for p in (ROOT / "web").rglob("*") if p.suffix in (".js", ".css")}
     assert on_disk == set(UI_FILES)
+
+
+def test_static_files_exist():
+    # z.B. /wach.mp4 (Display anlassen): fehlt die Datei, bleibt der Fehler im Browser stumm
+    for path in STATIC:
+        assert (ROOT / "web" / path.lstrip("/")).is_file(), path
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
