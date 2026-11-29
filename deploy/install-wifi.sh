@@ -12,7 +12,8 @@ if [ "${1:-}" = --uninstall ]; then
     nmcli con delete pynth-hotspot 2>/dev/null || true
     nft delete table ip pynth 2>/dev/null || true
     rm -f /etc/systemd/system/pynth-wifi.service /etc/sudoers.d/pynth-wifi /usr/local/sbin/pynth-wifi \
-          /etc/NetworkManager/dnsmasq-shared.d/pynth.conf
+          /etc/NetworkManager/dnsmasq-shared.d/pynth.conf \
+          /etc/NetworkManager/conf.d/pynth-powersave.conf
     systemctl daemon-reload
     echo "Entfernt. /etc/default/pynth-wifi bleibt liegen (kann geloescht werden)."
     exit 0
@@ -37,6 +38,9 @@ fi
 echo "== Name im Hotspot: http://pynth.home"
 mkdir -p /etc/NetworkManager/dnsmasq-shared.d
 printf 'address=/pynth.home/10.42.0.1\n' > /etc/NetworkManager/dnsmasq-shared.d/pynth.conf
+# WLAN-Stromsparen aus fuer alle Verbindungen (sonst 50-200 ms Verzoegerung in der Web-UI)
+mkdir -p /etc/NetworkManager/conf.d
+printf '[connection]\nwifi.powersave = 2\n' > /etc/NetworkManager/conf.d/pynth-powersave.conf
 
 echo "== Hostname"
 if [ "$(hostname)" != pynth ]; then

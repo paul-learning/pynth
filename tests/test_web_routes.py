@@ -89,3 +89,25 @@ def test_route_effects(server):
     post(base + "/api/midi/learn", {"id": None})
     status, body = post(base + "/api/range", {"id": "looper.bpm", "min": 70, "max": 170})
     assert body["param"]["min"] == 70
+
+
+def test_keepalive_antwort_ohne_nagle_verzoegerung(server):
+    """Mehrere Anfragen ueber eine Keep-Alive-Verbindung (wie der Browser beim Regler-Drehen).
+    Ohne TCP_NODELAY wartet jede Antwort ~40 ms auf das verzoegerte ACK: UI hinkt hinterher."""
+    import http.client
+    import statistics
+    import time
+    _, base = server
+    host, port = base.removeprefix("http://").split(":")
+    c = http.client.HTTPConnection(host, int(port), timeout=5)
+    ts = []
+    for i in range(15):
+        t = time.perf_counter()
+        c.request("POST", "/api/param", json.dumps({"id": "filter.cutoff", "value": 1000 + i}),
+                  {"Content-Type": "application/json"})
+        r = c.getresponse()
+        r.read()
+        assert r.status == 200
+        ts.append(time.perf_counter() - t)
+    c.close()
+    assert statistics.median(ts) < 0.02

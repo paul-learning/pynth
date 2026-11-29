@@ -151,6 +151,10 @@ class App:
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        # TCP_NODELAY: Kopf und Body einer Antwort (und jedes Live-Event) gehen sofort raus.
+        # Ohne wartet der Kernel bei Keep-Alive auf das verzoegerte ACK des Browsers
+        # (Nagle + Delayed ACK): jede Antwort kam 40-200 ms zu spaet, Regler hinkten hinterher.
+        disable_nagle_algorithm = True
 
         def log_message(self, fmt, *args):
             log.debug(fmt, *args)

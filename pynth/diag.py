@@ -29,7 +29,30 @@ WARN_GAP_S = 10.0
 
 THERMAL = Path("/sys/class/thermal/thermal_zone0/temp")
 FREQ = Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+FREQ_MAX = Path("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
 THROTTLED = Path("/sys/devices/platform/soc/soc:firmware/get_throttled")
+VCGENCMD_EVERY_S = 10.0     # Ersatz, wenn die sysfs-Datei fehlt (aeltere Kernel)
+
+# Bits von get_throttled (Raspberry-Pi-Firmware): jetzt | seit dem Booten
+UNDERVOLT, CAPPED, THROTTLED_NOW, SOFT_TEMP = 0x1, 0x2, 0x4, 0x8
+SINCE_BOOT = 16
+
+
+def power_flags(v: int) -> dict:
+    """get_throttled-Wert -> Unterspannung/Drosselung jetzt und seit dem Booten."""
+    slow = CAPPED | THROTTLED_NOW | SOFT_TEMP
+    return {"undervolt": bool(v & UNDERVOLT), "throttled": bool(v & slow),
+            "undervolt_ever": bool(v & (UNDERVOLT << SINCE_BOOT)),
+            "throttled_ever": bool(v & (slow << SINCE_BOOT))}
+
+
+def _vcgencmd_throttled() -> int | None:
+    import subprocess
+    try:
+        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=2).stdout
+        return int(out.strip().split("=")[1], 16)          # "throttled=0x50005"
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+        return None
 
 
 def _read(path: Path) -> str | None:
@@ -60,6 +83,9 @@ class Diag:
         self._lag_sum = 0.0
         self._lag_n = 0
         self._last_warn = 0.0
+        self._power: int | None = None
+        self._power_t = -1e9
+        self._power_warned = False
         self._lock = threading.Lock()
         threading.Thread(target=self._probe, name="diag-probe", daemon=True).start()
         threading.Thread(target=self._collect, name="diag", daemon=True).start()
@@ -106,14 +132,16 @@ class Diag:
             freq = _read(FREQ)
             if freq and freq.isdigit():
                 snap["mhz"] = int(freq) // 1000
-            thr = _read(THROTTLED)
-            if thr:
-                try:
-                    v = int(thr, 16)
-                    snap["throttled"] = bool(v & 0x6)      # gerade gedrosselt (Takt/Temperatur)
-                    snap["undervolt"] = bool(v & 0x1)      # gerade Unterspannung
-                except ValueError:
-                    pass
+            fmax = _read(FREQ_MAX)
+            if fmax and fmax.isdigit():
+                snap["mhz_max"] = int(fmax) // 1000
+            v = self._power_state(now)
+            if v is not None:
+                snap.update(power_flags(v))
+                if snap["undervolt_ever"] and not self._power_warned:
+                    self._power_warned = True
+                    log.warning("Unterspannung seit dem Booten (get_throttled=0x%x): Netzteil/Powerbank zu "
+                                "schwach. Der Pi taktet dann herunter, das kann Aussetzer machen.", v)
             self.snap = snap
             t_prev, cpu_prev, sys_prev = now, cpu, st
 
@@ -123,6 +151,18 @@ class Diag:
             if now - last_log >= LOG_EVERY_S:
                 last_log = now
                 log.info("Diagnose: %s", self.text())
+
+    def _power_state(self, now: float) -> int | None:
+        thr = _read(THROTTLED)
+        if thr:
+            try:
+                return int(thr, 16)
+            except ValueError:
+                pass
+        if now - self._power_t >= VCGENCMD_EVERY_S:      # Programmstart kostet: nicht alle 2 s
+            self._power_t = now
+            self._power = _vcgencmd_throttled()
+        return self._power
 
     def text(self) -> str:
         s = self.snap
@@ -140,7 +180,11 @@ class Diag:
             parts.append(f"{s['mhz']} MHz")
         if s.get("throttled"):
             parts.append("GEDROSSELT")
+        elif s.get("throttled_ever"):
+            parts.append("war gedrosselt")
         if s.get("undervolt"):
             parts.append("UNTERSPANNUNG")
+        elif s.get("undervolt_ever"):
+            parts.append("hatte Unterspannung")
         parts.append(f"Browser-Verbindungen {s['clients']}")
         return ", ".join(parts)

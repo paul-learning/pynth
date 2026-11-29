@@ -21,6 +21,10 @@ ExecStartPre=+/bin/sh -c 'for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_
 ExecStartPre=+/bin/sh -c 'for d in /sys/class/leds/ACT /sys/class/leds/led0; do [ -w "$$d/trigger" ] || continue; echo timer > "$$d/trigger"; echo 100 > "$$d/delay_on"; echo 100 > "$$d/delay_off"; chgrp audio "$$d/trigger" "$$d/brightness"; chmod g+w "$$d/trigger" "$$d/brightness"; break; done; true'
 # Rueckweg nach einem Update aus der Web-UI (#62): wird der neue Stand nach 2 Starts nicht
 # spielbereit, zurueck auf den alten Commit. Liegt ausserhalb des Repos ("-": Fehler egal).
+# WLAN-Stromsparen aus: sonst schlaeft das Onboard-WLAN zwischen Paketen und jede Antwort an die
+# Web-UI kommt 50-200 ms spaeter (Regler hinken hinterher). Gilt bis zum naechsten Neustart von
+# pynth; dauerhaft fuer alle WLANs setzt es deploy/install-wifi.sh.
+ExecStartPre=+/bin/sh -c 'command -v iw >/dev/null && iw dev wlan0 set power_save off; true'
 ExecStartPre=-/home/pynth/pynth_venv/bin/python -I /usr/local/lib/pynth/update_guard.py /home/pynth/pynth /home/pynth/pynth-data
 ExecStart=/home/pynth/pynth_venv/bin/python -m pynth --blocksize 512
 # "Gestartet" erst, wenn pynth spielbereit meldet (sd_notify). Haengt der Start, beendet systemd

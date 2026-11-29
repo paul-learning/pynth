@@ -345,6 +345,9 @@ In der Web-UI unten die Karte **System** aufklappen, Abschnitt **Diagnose** (all
 - **Hänger** im Browser hoch, Pi-Werte normal: das Handy/Tablet ist überlastet, nicht der Pi.
 - **GEDROSSELT / UNTERSPANNUNG**: Pi zu heiß bzw. Netzteil zu schwach.
 - **Offene Browser-Verbindungen** mehr als 2: alte Tabs auf anderen Geräten schließen.
+- **Ping** im WLAN deutlich über 30 ms bei normaler Python-Verzögerung: Netz. Das WLAN-Stromsparen am Pi
+  schaltet `deploy/pynth.service` ab (einmal `sudo bash deploy/install-system.sh`), dauerhaft für alle
+  WLANs `sudo bash deploy/install-wifi.sh`.
 
 Dieselben Werte gibt es als JSON unter `http://pynth.local:8080/api/diag` und jede Minute als
 Zeile im Log, Warnungen sofort, wenn die Web-UI spürbar warten muss:
