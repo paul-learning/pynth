@@ -52,9 +52,20 @@ async function loadDiag() {
     L.push(tr('Audio:   Last {load}%, Spitze {peak}%, Underruns {u}', {load: d.audio_load, peak: d.audio_peak, u: d.underruns}));
     L.push(tr('Python:  Verzögerung {lag} ms, max {max} ms', {lag: d.lag_ms, max: d.lag_max_ms})
       + (d.lag_max_ms > 50 ? tr('  ← Pi zu langsam für die UI') : ''));
-    const hw = [d.temp_c !== undefined ? `${d.temp_c} °C` : '', d.mhz ? `${d.mhz} MHz` : '',
-                d.throttled ? tr('GEDROSSELT') : '', d.undervolt ? tr('UNTERSPANNUNG (Netzteil)') : ''].filter(x => x);
+    const hw = [d.temp_c !== undefined ? `${d.temp_c} °C` : '',
+                d.mhz ? (d.mhz_max ? `${d.mhz} / ${d.mhz_max} MHz` : `${d.mhz} MHz`) : ''].filter(x => x);
     if (hw.length) L.push(tr('Hardware: {hw}', {hw: hw.join(', ')}));
+    // Strom: Unterspannung (Netzteil/Powerbank zu schwach) und Drosselung, jetzt und seit dem Booten
+    if (d.undervolt === undefined) L.push(tr('Strom:   nicht messbar'));
+    else {
+      const p = [];
+      if (d.undervolt) p.push(tr('UNTERSPANNUNG jetzt'));
+      else if (d.undervolt_ever) p.push(tr('Unterspannung seit dem Start'));
+      if (d.throttled) p.push(tr('GEDROSSELT jetzt'));
+      else if (d.throttled_ever) p.push(tr('war gedrosselt'));
+      L.push(tr('Strom:   {p}', {p: p.length ? p.join(', ') : tr('ok')})
+        + (d.undervolt || d.undervolt_ever ? tr('  ← Netzteil/Powerbank zu schwach (5 V, min. 2,5 A)') : ''));
+    }
     L.push(tr('Offene Browser-Verbindungen: {n}', {n: d.clients}) + (d.clients > 2 ? tr('  ← alte Tabs schließen') : ''));
   }
   const avg = bdiag.n ? bdiag.rtt / bdiag.n : 0;
