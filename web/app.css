@@ -229,3 +229,7 @@
     #llstate { display:none; }
     #lldots { gap:4px; }
   }
+/* Stilles Video, das das Display anlässt (live.js): bildschirmfüllend, damit der Browser es als
+   sichtbar zählt, aber praktisch durchsichtig und nicht anklickbar */
+#wachvideo { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: .01; pointer-events: none; z-index: -1; }

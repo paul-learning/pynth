@@ -67,6 +67,7 @@ STATIC = {
     "/icon-192.png": "image/png",
     "/icon-512.png": "image/png",
     "/apple-touch-icon.png": "image/png",
+    "/wach.mp4": "video/mp4",      # stilles Video, haelt das Display an (live.js, ohne HTTPS)
 }
 # Code der Web-UI (feste Liste, Reihenfolge wie in index.html). Ohne Cache, wie index.html:
 # nach einem Update soll der Browser sofort den neuen Stand laden.
