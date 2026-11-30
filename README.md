@@ -242,7 +242,7 @@ Damit die Web-UI auch ohne Router/Internet erreichbar ist:
 
 * **Bekanntes WLAN in Reichweite** → der Pi verbindet sich wie gewohnt, UI unter **http://pynth.local:8080**.
 * **Kein bekanntes WLAN** (ca. 60 s nach dem Start oder nach Verbindungsverlust) → der Pi macht den
-  Hotspot **„pynth“** auf (Passwort `pynthpynth`, änderbar in `/etc/default/pynth-wifi`).
+  Hotspot **„pynth“** auf (Passwort siehe unten: „Hotspot-Passwort“).
   Handy damit verbinden, dann **http://pynth.home** (oder http://10.42.0.1). Port 80 wird auf 8080
   weitergeleitet, `:8080` braucht man also nicht mehr (geht aber weiter).
 * **Im Hotspot**: alle 5 Minuten, wenn gerade kein Gerät verbunden ist, schaut der Pi kurz,
@@ -256,12 +256,20 @@ Damit die Web-UI auch ohne Router/Internet erreichbar ist:
   der Pi geht zurück ins vorige WLAN bzw. in den Hotspot. Im Hotspot zeigt die Liste den letzten Scan
   von vorher (der WLAN-Chip kann nicht gleichzeitig Hotspot sein und suchen), ein Netz kann man
   auch per Namen eintippen.
+* **Hotspot-Passwort** (Web-UI → Kasten „WLAN“ → „Hotspot-Passwort“): steht dort zum Ablesen und
+  lässt sich ändern (8 bis 63 Zeichen, keine Umlaute). Am besten einmal im Heim-WLAN nachschauen
+  oder ein eigenes setzen. Ohne eigenes Passwort erzeugt der Pi bei der Installation einmal ein
+  zufälliges (z.B. `k7m-qx3-dfa-9pt`, 12 Zeichen aus `/dev/urandom`) und behält es. Gespeichert ist es
+  nur auf dem Pi in `/var/lib/pynth-wifi/hotspot-psk` (nur root), nicht im Repo. Ändert man es,
+  während man über den Hotspot verbunden ist, startet der Hotspot neu: Tablet danach mit dem neuen
+  Passwort verbinden. Vergessen? Im Heim-WLAN in der Web-UI ablesen, oder am Pi
+  `sudo /usr/local/sbin/pynth-wifi psk`.
 * Hotspot und WLAN-Client gleichzeitig kann der Onboard-Chip des Pi nicht zuverlässig, deshalb
   wird umgeschaltet. Mit einem zweiten USB-WLAN-Stick ginge beides parallel.
 
 Technik: `deploy/pynth-wifi` (läuft als root) mit NetworkManager/`nmcli`. Als Dienst
 `pynth-wifi.service` überwacht es das WLAN. Die Web-UI (Benutzer `pynth`) darf per sudo nur
-`pynth-wifi scan|connect|hotspot` aufrufen (`/etc/sudoers.d/pynth-wifi`). Das Skript liegt
+`pynth-wifi scan|connect|hotspot|known|rescan|psk|setpsk` aufrufen (`/etc/sudoers.d/pynth-wifi`). Das Skript liegt
 nach der Installation in `/usr/local/sbin`, also nicht im Repo-Ordner, den `pynth` ändern kann.
 
 **Einmalig einrichten** (als `pi`):

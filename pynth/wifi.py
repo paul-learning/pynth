@@ -17,6 +17,25 @@ log = logging.getLogger("pynth.wifi")
 HELPER = "/usr/local/sbin/pynth-wifi"
 HOTSPOT = "pynth-hotspot"
 
+# Hotspot-Passwort (#67): WPA2-Passphrase, 8 bis 63 druckbare ASCII-Zeichen. Gespeichert vom
+# root-Skript ausserhalb des Repos; ohne eigenes Passwort erzeugt es einmal ein zufaelliges.
+PSK_MIN, PSK_MAX = 8, 63
+MSG_PSK_LEN = "Passwort muss 8 bis 63 Zeichen haben"
+MSG_PSK_CHARS = "Nur Buchstaben a-z/A-Z, Ziffern, Leerzeichen und einfache Zeichen (keine Umlaute)"
+MSG_PSK_BUSY = "Ändere Hotspot-Passwort ..."
+MSG_PSK_MISSING = "Hotspot-Passwort nicht lesbar: deploy/install-wifi.sh nochmal ausführen"
+MESSAGES = (MSG_PSK_LEN, MSG_PSK_CHARS, MSG_PSK_BUSY, MSG_PSK_MISSING)
+
+
+def check_psk(pw) -> str:
+    """Neues Hotspot-Passwort pruefen; ValueError mit Text fuer die UI."""
+    pw = str(pw or "")
+    if not PSK_MIN <= len(pw) <= PSK_MAX:
+        raise ValueError(MSG_PSK_LEN)
+    if not all(" " <= c <= "~" for c in pw):
+        raise ValueError(MSG_PSK_CHARS)
+    return pw
+
 
 def split_terse(line: str) -> list[str]:
     """nmcli -t: Felder mit ':' getrennt, ':' und '\\' im Wert mit '\\' maskiert."""
@@ -140,3 +159,22 @@ class Wifi:
 
     def rescan(self) -> bool:
         return self._background("Suche WLANs ...", "rescan")
+
+    def hotspot_info(self) -> dict:
+        """Name und Passwort des Hotspots fuer die Web-UI, dazu die Grenzen fuer die Eingabe."""
+        out = {"ok": False, "ssid": None, "password": None, "min": PSK_MIN, "max": PSK_MAX, "error": None}
+        try:
+            r = self._helper("psk", timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            r = None
+        lines = r.stdout.splitlines() if r and r.returncode == 0 else []
+        if len(lines) >= 2 and lines[1]:
+            out.update(ok=True, ssid=lines[0], password=lines[1])
+        else:
+            out["error"] = MSG_PSK_MISSING
+        return out
+
+    def set_hotspot_psk(self, password) -> bool:
+        """Neues Passwort speichern; laeuft der Hotspot, startet er damit neu (im Hintergrund)."""
+        pw = check_psk(password)
+        return self._background(MSG_PSK_BUSY, "setpsk", pw + "\n")

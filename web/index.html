@@ -142,6 +142,12 @@
     <input type="password" id="wifipw" placeholder="Passwort" size="16" autocomplete="off">
     <button id="wifigo">Verbinden</button></div>
   <p id="wifimsg"></p>
+  <h2 style="margin-top:14px">Hotspot-Passwort</h2>
+  <p id="hsinfo" class="legend" style="margin-top:0"></p>
+  <div class="slots">
+    <input type="text" id="hspw" placeholder="Neues Hotspot-Passwort" size="18" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="hspwgo">Passwort ändern</button></div>
+  <p id="hspwmsg"></p>
   <p class="legend">Ohne bekanntes WLAN macht der Pi nach etwa einer Minute den Hotspot „pynth“ auf, die UI ist dann unter
      http://pynth.home (oder http://10.42.0.1) erreichbar. Gespeicherte WLANs sind markiert: antippen und ohne Passwort
      „Verbinden“. Beim Wechsel ins WLAN wird der Hotspot getrennt: Tablet ins gleiche WLAN und http://pynth.local öffnen.

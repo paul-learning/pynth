@@ -272,6 +272,26 @@ EN = {
         "“Search again” turns the hotspot off for about 20 s, then reload the page. "
         "If your network is missing, type its name below.",
     "keine WLANs gefunden": "no Wi-Fi networks found",
+    # --- Hotspot-Passwort (#67) ---
+    "Hotspot-Passwort": "Hotspot password",
+    "Neues Hotspot-Passwort": "New hotspot password",
+    "Passwort ändern": "Change password",
+    "Hotspot „{ssid}“, Passwort: {pw}": "Hotspot “{ssid}”, password: {pw}",
+    "Passwort muss {min} bis {max} Zeichen haben": "Password must have {min} to {max} characters",
+    "Passwort muss 8 bis 63 Zeichen haben": "Password must have 8 to 63 characters",
+    "Nur Buchstaben a-z/A-Z, Ziffern, Leerzeichen und einfache Zeichen (keine Umlaute)":
+        "Only letters a-z/A-Z, digits, spaces and plain symbols (no umlauts)",
+    "Ändere Hotspot-Passwort ...": "Changing hotspot password ...",
+    "Hotspot-Passwort nicht lesbar: deploy/install-wifi.sh nochmal ausführen":
+        "Hotspot password not readable: run deploy/install-wifi.sh again",
+    "Hotspot-Passwort geaendert": "Hotspot password changed",
+    "Du bist wahrscheinlich über den Hotspot hier. Der Hotspot startet mit dem neuen Passwort neu, "
+    "die Verbindung reißt kurz ab: danach am Tablet das WLAN „{ssid}“ mit dem neuen Passwort verbinden. Weiter?":
+        "You are probably connected through the hotspot. It restarts with the new password and the "
+        "connection drops briefly: then connect the tablet to the Wi-Fi “{ssid}” with the new password. Continue?",
+    "Hotspot startet mit dem neuen Passwort neu. Tablet neu verbinden, dann Seite neu laden.":
+        "Hotspot restarts with the new password. Reconnect the tablet, then reload the page.",
+    "Gespeichert. Gilt ab dem nächsten Hotspot-Start.": "Saved. Applies from the next hotspot start.",
     "gespeichert": "saved",
     "nicht in der Liste": "not in the list",
     "Passwort (leer = gespeichertes)": "Password (empty = saved one)",
