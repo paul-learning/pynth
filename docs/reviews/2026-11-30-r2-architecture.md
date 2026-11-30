@@ -48,4 +48,4 @@ Security nur am Rand: nichts Neues. `innerHTML` bekommt Server-Texte (Bank-Namen
 2. **ARCH-R2-3** und **ARCH-R2-2**: die beiden Stellen, die bei neuen Features am meisten mitwachsen.
 3. Rest beim naechsten Anfassen des Moduls; ARCH-R2-4 vor neuen Server-Meldungen.
 
-Issues: Label `review-finding`, Titel mit `ARCH-R2-<k>`.
+Issues (Label `review-finding`): ARCH-R2-1 #104, ARCH-R2-2 #105, ARCH-R2-3 #106, ARCH-R2-4 #107, ARCH-R2-5 #108, ARCH-R2-6 #109, ARCH-R2-7 #110.
