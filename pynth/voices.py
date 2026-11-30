@@ -48,18 +48,15 @@ def _attack_curve(analog: float) -> float:
     return min(1.0, 2.0 * analog)
 
 
-def _gated_env(t: np.ndarray, start: float, a: float, d: float, s: float,
-               curve: float = 0.0) -> np.ndarray:
-    """Attack (ab start_level, linear oder RC-Kurve) -> Decay (exponentiell auf Sustain)."""
-    env = np.empty_like(t)
-    m = t < a
-    x = t[m] / a
-    if curve > 0:
-        x = x + curve * ((1.0 - np.exp(-ATK_RC * x)) / (1.0 - math.exp(-ATK_RC)) - x)
-    env[m] = start + (1.0 - start) * x
-    m = ~m
-    env[m] = s + (1.0 - s) * np.exp(-EXP_K * (t[m] - a) / d)
-    return env
+def _env_at(t: float, start: float, a: float, d: float, s: float, curve: float = 0.0) -> float:
+    """Huellkurve bei Sample t: Attack (ab start, linear oder RC-Kurve) -> Decay (exponentiell
+    auf Sustain). Skalar gerechnet, ohne numpy-Array pro Aufruf (Audio-Thread, #65)."""
+    if t < a:
+        x = t / a
+        if curve > 0:
+            x = x + curve * ((1.0 - math.exp(-ATK_RC * x)) / (1.0 - math.exp(-ATK_RC)) - x)
+        return start + (1.0 - start) * x
+    return s + (1.0 - s) * math.exp(-EXP_K * (t - a) / d)
 
 
 class Voices:
@@ -93,9 +90,8 @@ class Voices:
         sr = self.sr
         if v.released:
             return v.rel_level * math.exp(-EXP_K * v.t_rel / (p["env.release"] * sr))
-        return float(_gated_env(np.array([float(v.t)]), v.start_level,
-                                p["env.attack"] * sr, p["env.decay"] * sr, p["env.sustain"],
-                                _attack_curve(p.get("fx.analog", 0.0)))[0])
+        return _env_at(float(v.t), v.start_level, p["env.attack"] * sr, p["env.decay"] * sr,
+                       p["env.sustain"], _attack_curve(p.get("fx.analog", 0.0)))
 
     def release(self, v: Voice, p):
         v.rel_level = self.level(v, p)

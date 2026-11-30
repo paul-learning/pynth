@@ -22,10 +22,16 @@ def test_transport_buttons_reach_looper(built):
     assert built.engine.events.get_nowait() == ("loop", "record", 0)
 
 
-def test_looper_reports_on_bus(built):
+def test_looper_reports_on_bus_from_reporter_not_audio_thread(built):
+    """#65: der Audio-Thread (render) sendet nichts, der Reporter-Thread schickt die Meldung."""
     sub = built.bus.subscribe()
-    built.engine.looper.notify({"state": "x"})
-    assert sub.get(0) == (events.LOOPER, {"state": "x"})
+    built.engine.looper_cmd("record")
+    built.engine.render(512)
+    assert sub.q.empty()
+    assert built.looper_reporter.check()
+    event, info = sub.get(0)
+    assert event == events.LOOPER and info["state"] == "countin"
+    assert not built.looper_reporter.check()           # nichts Neues: keine zweite Meldung
     assert built.params.bus is built.bus
 
 
