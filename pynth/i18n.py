@@ -19,7 +19,7 @@ DEFAULT_LANG = "en"         # Synth-Begriffe sind meist englisch; Umschalter DE/
 
 # Auf Englisch gleich (kein Eintrag noetig, steht hier nur fuer den Test)
 SAME = frozenset({
-    "Pynth", "PYNTH", "Panic", "Stop", "Play", "Looper", "Bank 1", "120 BPM", "Update", "PIN", "WLAN",
+    "Pynth", "PYNTH", "Panic", "Stop", "Play", "Looper", "Bank 1", "120 BPM", "Update", "PIN", "WLAN", "LAN", "Hotspot",
     "System", "Osc 1", "Osc 2", "Noise", "Master", "Attack", "Decay", "Sustain", "Release", "Cutoff",
     "Drive", "Env Amount", "Rate", "Delay", "Analog", "BPM", "Click", "Mix", "LFO", "Filter", "Pitchbend",
     "Record", "● Overdub", "Knob", "Knobs", "Pads", "1/4", "1/8", "1/16", "Looper: Record / Stop / Play",
@@ -381,6 +381,8 @@ EN = {
     "Übersetze den C-Kern ...": "Compiling the C core ...",
     "Teste den neuen Stand ...": "Testing the new version ...",
     "Läuft: Stand {rev} vom {date}": "Running: version {rev} from {date}",
+    "Adresse: {list}": "Address: {list}",
+    "Adresse: kein Netz": "Address: no network",
     " (PR #{n})": " (PR #{n})",
     ", nach fehlgeschlagenem Update zurückgesetzt": ", rolled back after a failed update",
     "Der neue Stand startet nicht. Zurück auf den alten Stand, Pynth läuft weiter wie vorher.":

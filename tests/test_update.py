@@ -165,3 +165,19 @@ def test_version_marks_rollback(repos, monkeypatch):
     sysm, _, _ = make_system(pi, data, monkeypatch)
     sysm.started()
     assert sysm.status()["version"]["rolled_back"] is True
+
+
+def test_addresses_for_system_card():
+    """IP-Adressen fuer die System-Karte: ohne Loopback, Hotspot an 10.42.x erkannt."""
+    out = ("1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n"
+           "2: eth0    inet 192.168.1.20/24 brd 192.168.1.255 scope global dynamic eth0\\       valid_lft 1\n"
+           "3: wlan0    inet 192.168.1.23/24 brd 192.168.1.255 scope global dynamic noprefixroute wlan0\n"
+           "3: wlan0    inet 10.42.0.1/24 brd 10.42.0.255 scope global noprefixroute wlan0\n"
+           "4: docker0    inet 172.17.0.1/16 scope global docker0\n")
+    assert system.parse_addresses(out) == [
+        {"iface": "eth0", "ip": "192.168.1.20", "kind": "lan"},
+        {"iface": "wlan0", "ip": "192.168.1.23", "kind": "wlan"},
+        {"iface": "wlan0", "ip": "10.42.0.1", "kind": "hotspot"},
+        {"iface": "docker0", "ip": "172.17.0.1", "kind": "other"}]
+    net = system.addresses()                    # echter Aufruf: darf nie werfen
+    assert set(net) == {"host", "ips"} and isinstance(net["ips"], list)
