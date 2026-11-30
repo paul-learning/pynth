@@ -54,6 +54,39 @@ MESSAGES = {
 }
 
 
+HOTSPOT_NET = "10.42."      # NetworkManager-Hotspot (shared), der Pi ist dort 10.42.0.1
+
+
+def parse_addresses(out: str) -> list[dict]:
+    """Ausgabe von `ip -4 -o addr show` -> [{"iface", "ip", "kind"}], ohne Loopback.
+    kind: "lan" (Kabel), "wlan", "hotspot" (eigener Hotspot) oder "other"."""
+    res = []
+    for line in out.splitlines():
+        f = line.split()
+        if len(f) < 4 or f[2] != "inet" or f[1] == "lo" or "host" in f[4:6]:
+            continue
+        iface, ip = f[1].split("@")[0], f[3].split("/")[0]
+        if iface.startswith(("wl", "ap")):
+            kind = "hotspot" if ip.startswith(HOTSPOT_NET) else "wlan"
+        elif iface.startswith(("eth", "en")):
+            kind = "lan"
+        else:
+            kind = "other"
+        res.append({"iface": iface, "ip": ip, "kind": kind})
+    return res
+
+
+def addresses() -> dict:
+    """IP-Adressen des Pi fuer die System-Karte (bei jedem Aufruf neu, WLAN/Hotspot wechseln).
+    Ohne `ip` (z.B. am Mac): leere Liste."""
+    try:
+        r = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5)
+        ips = parse_addresses(r.stdout) if r.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        ips = []
+    return {"host": socket.gethostname(), "ips": ips}
+
+
 def _sudo(args, timeout=10) -> subprocess.CompletedProcess:
     return subprocess.run(["sudo", "-n", *args], capture_output=True, text=True, timeout=timeout)
 
@@ -149,7 +182,8 @@ class System:
     def status(self) -> dict:
         return {"setup": all(self.allowed(c) for c in COMMANDS), "busy": self.busy,
                 "update_setup": self._update_ready(), "update_log": self.update_log,
-                "update_state": self.update_state, "version": self.version()}
+                "update_state": self.update_state, "version": self.version(),
+                "network": addresses()}
 
     def power(self, cmd: str) -> dict:
         """cmd = "poweroff" oder "reboot"."""

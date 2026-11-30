@@ -11,6 +11,10 @@ function setSys(st) {
   $('#sysver').textContent = !v.rev ? '' : tr('Läuft: Stand {rev} vom {date}', {rev: v.rev,
       date: new Date(v.date).toLocaleString(LANG === 'de' ? 'de-DE' : 'en-GB', {dateStyle: 'medium', timeStyle: 'short'})})
     + (v.pr ? tr(' (PR #{n})', {n: v.pr}) : '') + (v.rolled_back ? tr(', nach fehlgeschlagenem Update zurückgesetzt') : '');
+  const n = st.network || {}, KIND = {lan: 'LAN', wlan: 'WLAN', hotspot: 'Hotspot'};
+  $('#sysnet').textContent = !(n.ips && n.ips.length) ? (n.host ? tr('Adresse: kein Netz') : '')
+    : tr('Adresse: {list}', {list: n.ips.map(a => `${a.ip} (${KIND[a.kind] ? tr(KIND[a.kind]) : a.iface})`).join(', ')})
+      + (n.host ? `, http://${n.host}.local` : '');
   $('#sysstate').innerHTML = st.setup ? '' : tr('Noch nicht eingerichtet, einmal am Pi ausführen: {cmd}', {cmd: SETUP_CMD});
   $('#sysoff').disabled = $('#sysreboot').disabled = !st.setup || !!st.busy;
   const u = st.update_setup || {}, miss = [];
