@@ -9,7 +9,8 @@ GET  /api/events       -> Server-Sent Events (Live-Updates, z.B. wenn ein MIDI-K
 POST /api/param        {"id": "filter.cutoff", "value": 1200}  oder  {"id":..., "norm": 0.5}
 POST /api/note         {"note": 60, "velocity": 100, "on": true}
 POST /api/preset/load  {"name": "Warm Pad"}
-POST /api/preset/save  {"name": "Mein Sound"}
+POST /api/preset/save  {"name": "Mein Sound", "overwrite": false}   vorhanden -> {"ok": false, "exists": name}
+POST /api/preset/rename{"from": "Alt", "to": "Neu", "overwrite": false}   wie save
 POST /api/preset/delete{"name": "Mein Sound"}
 POST /api/midi/learn   {"id": "filter.cutoff"}   (id null = abbrechen)
 POST /api/midi/unmap   {"id": "filter.cutoff"}
@@ -359,7 +360,8 @@ POST = {
     "/api/looper": _looper,
     "/api/range": _range,
     "/api/preset/load": _do(lambda a, d: a.params.load_flat(a.presets.load(d["name"]), d["name"])),
-    "/api/preset/save": _do(lambda a, d: a.presets.save_current(a.params, d["name"])),
+    "/api/preset/save": lambda a, d: a.presets.save_current(a.params, d["name"], bool(d.get("overwrite"))),
+    "/api/preset/rename": lambda a, d: a.presets.rename(a.params, d["from"], d["to"], bool(d.get("overwrite"))),
     "/api/preset/delete": lambda a, d: {"ok": a.presets.remove(a.params, d["name"])},
     "/api/midi/learn": _do(lambda a, d: _need(a.midi).learn(d.get("id"))),
     "/api/midi/unmap": _do(lambda a, d: _need(a.midi).unmap(d["id"])),

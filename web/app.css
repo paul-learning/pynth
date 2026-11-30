@@ -138,7 +138,7 @@
   #live { display:none; }
   body.live #live { display:flex; }
   body.live #midiinfo, body.live #looper, body.live #ctrl, body.live #setupcards, body.live #groups, body.live #kbwrap,
-  body.live #presets, body.live #pname, body.live #save, body.live #del, body.live #status, body.live #bankpill, body.live #lang { display:none; }
+  body.live #presets, body.live #pname, body.live #save, body.live #rename, body.live #del, body.live #status, body.live #bankpill, body.live #lang { display:none; }
   body.live header { flex-wrap:nowrap; }
   body.live #loopmini { display:none; }
   body.live #viewbtn { margin-left:auto; }

@@ -24,6 +24,8 @@ ROUTES = [
     ("/api/note", {"note": "x"}, 400),
     ("/api/preset/save", {"name": "  Mein Sound  "}, 200),
     ("/api/preset/load", {"name": "Mein Sound"}, 200),
+    ("/api/preset/rename", {"from": "Gibtsnicht", "to": "X"}, 404),
+    ("/api/preset/rename", {"from": "Mein Sound", "to": " "}, 400),
     ("/api/preset/delete", {"name": "Mein Sound"}, 200),
     ("/api/midi/learn", {"id": "filter.cutoff"}, 200),
     ("/api/midi/learn", {"id": None}, 200),
@@ -81,6 +83,8 @@ def test_route_effects(server):
     app, base = server
     post(base + "/api/preset/save", {"name": "  Neu  "})
     assert app.params.preset_name == "Neu" and "Neu" in app.presets.list()
+    status, body = post(base + "/api/preset/rename", {"from": "Neu", "to": "Neuer"})
+    assert body == {"ok": True, "name": "Neuer"} and app.params.preset_name == "Neuer"
     post(base + "/api/midi/learn", {"id": "lfo.rate"})
     assert app.midi.learn_target == "lfo.rate"
     post(base + "/api/ctrl/learn", {"slot": "knob", "index": 1})

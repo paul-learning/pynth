@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from pynth.params import PARAMS, ParamStore
 from pynth.presets import PresetStore, flatten, nest
 from pynth.storage import load_json, save_json
@@ -96,3 +98,40 @@ def test_choice_values_language_neutral():
             assert not set(p.choices) & {"aus", "an"}, p.id
             assert not p.labels or len(p.labels) == len(p.choices), p.id
             assert p.default in p.choices, p.id
+
+
+def _store(tmp_path):
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    return PresetStore(tmp_path / "presets", builtin=root / "presets")
+
+
+def test_save_vorhandener_name_fragt_nach(tmp_path):
+    # #31: Speichern unter fremdem, vorhandenem Namen ueberschreibt nur mit overwrite
+    store, ps = _store(tmp_path), ParamStore()
+    ps.preset_name = "Init"
+    assert store.save_current(ps, "Lead") == {"ok": False, "exists": "Lead"}
+    assert ps.preset_name == "Init" and not list((tmp_path / "presets").glob("*.json"))
+    assert store.save_current(ps, "Init")["ok"]                  # aktuelles Preset: ohne Rueckfrage
+    assert store.save_current(ps, "Lead", overwrite=True)["ok"] and ps.preset_name == "Lead"
+
+
+def test_rename(tmp_path):
+    store, ps = _store(tmp_path), ParamStore()
+    ps.set("filter.cutoff", 777.0)
+    store.save_current(ps, "Mein")
+    assert store.rename(ps, "Mein", "  Dein ") == {"ok": True, "name": "Dein"}
+    assert "Mein" not in store.list() and ps.preset_name == "Dein"
+    assert store.load("Dein")["filter.cutoff"] == 777.0
+    assert [f.name for f in (tmp_path / "presets").glob("*.json")] == ["dein.json"]
+    # Start-Preset: eigene Kopie unter neuem Namen, alter Name ausgeblendet
+    store.rename(ps, "Lead", "Lead 2")
+    assert "Lead" not in store.list() and "Lead 2" in store.list()
+    # Ziel vorhanden: erst nach Rueckfrage
+    assert store.rename(ps, "Dein", "Pluck") == {"ok": False, "exists": "Pluck"}
+    assert store.rename(ps, "Dein", "Pluck", overwrite=True)["ok"]
+    assert store.load("Pluck")["filter.cutoff"] == 777.0 and "Dein" not in store.list()
+    with pytest.raises(KeyError):
+        store.rename(ps, "Gibtsnicht", "X")
+    with pytest.raises(ValueError):
+        store.rename(ps, "Pluck", "   ")
