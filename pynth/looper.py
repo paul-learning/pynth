@@ -53,6 +53,7 @@ STATE_TEXT = {
     "overdub": ("● Overdub", "Overdub: was du spielst, kommt zur Schleife dazu. Rec oder Play = fertig."),
 }
 COMMANDS = ("record", "stop", "play", "clear")   # Befehle von aussen (Web-UI, Tasten)
+BAR_STEPS = {"bar_add": 1, "bar_remove": -1}      # Takt +/-: aendern den Parameter looper.bars
 BEATS_PER_BAR = 4
 MAX_BARS = 32
 COUNT_IN_EARLY = 0.25     # Schlaege: so knapp vor der Eins gespielt zaehlt als "auf der Eins"
@@ -61,6 +62,11 @@ REPORT_INTERVAL = 0.02    # s: so spaet kommt ein Looper-Wechsel hoechstens im B
 
 STATES = ("empty", "countin", "recording", "stopped", "playing", "overdub")
 
+
+def bars_after(cmd: str, bars: int) -> int:
+    """Taktzahl nach "bar_add"/"bar_remove" (1 bis MAX_BARS). Laeuft ausserhalb des Audio-Threads:
+    der neue Wert geht ueber den Regler, damit Web-UI und Preset ihn sehen."""
+    return max(1, min(MAX_BARS, int(bars) + BAR_STEPS[cmd]))
 
 class Looper:
     def __init__(self, samplerate: int):

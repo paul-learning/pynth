@@ -5,6 +5,7 @@ eine Note am Schleifenanfang ein Sample frueher, am Ende des vorigen Blocks, kom
 """
 import pytest
 
+from pynth import ctrlconfig, looper
 from pynth.looper import Looper, LooperReporter
 
 SR, BPM, BEAT = 1000, 120.0, 500
@@ -250,3 +251,9 @@ def test_saved_copy_is_safe_while_audio_thread_runs(monkeypatch):
     assert rig.lp.saved() is None
     assert [len(s[1]) for s in snaps] == [2, 4, 4, 0]
     assert all(type(s[1]) is list for s in snaps)   # Kopie, nicht die Liste des Loopers
+
+
+def test_bars_after_stays_in_range():
+    assert looper.bars_after("bar_add", 4) == 5 and looper.bars_after("bar_remove", 4) == 3
+    assert looper.bars_after("bar_remove", 1) == 1 and looper.bars_after("bar_add", looper.MAX_BARS) == looper.MAX_BARS
+    assert set(looper.BAR_STEPS) <= set(ctrlconfig.TRANSPORT)      # Looper-Tasten kennen Takt +/-

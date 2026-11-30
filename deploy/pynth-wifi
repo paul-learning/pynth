@@ -160,8 +160,8 @@ known_ssids() {
 # Ein bekanntes, sichtbares WLAN verbinden. 0 = verbunden
 try_known() {
     fresh_scan
-    local i ssid uuid
-    for i in 1 2 3; do                            # NetworkManager verbindet oft von selbst
+    local ssid uuid
+    for _ in 1 2 3; do                            # NetworkManager verbindet oft von selbst
         [ "$(state)" = client ] && return 0
         sleep 5
     done

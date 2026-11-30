@@ -202,40 +202,33 @@ def make_handler(app: App):
         def do_GET(self):
             if not self._check_host():
                 return
-            if self.path in ("/", "/index.html"):
-                body = (app.web_dir / "index.html").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Cache-Control", "no-cache")      # nach Update immer die neue UI
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+            if self.path in ("/", "/index.html"):        # nach Update immer die neue UI
+                self._send((app.web_dir / "index.html").read_bytes(), "text/html; charset=utf-8", "no-cache")
             elif self.path == TEXTS_JS:
-                body = i18n.js_source().encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/javascript; charset=utf-8")
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send(i18n.js_source().encode(), "text/javascript; charset=utf-8", "no-cache")
             elif self.path in STATIC or self.path in UI_FILES:
                 try:
                     body = (app.web_dir / self.path.lstrip("/")).read_bytes()
                 except OSError:
                     return self._json({"error": "not found"}, 404)
-                ui_code = self.path in UI_FILES
-                self.send_response(200)
-                self.send_header("Content-Type", UI_FILES[self.path] if ui_code else STATIC[self.path])
-                self.send_header("Cache-Control", "no-cache" if ui_code else "max-age=86400")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                if self.path in UI_FILES:
+                    self._send(body, UI_FILES[self.path], "no-cache")
+                else:
+                    self._send(body, STATIC[self.path], "max-age=86400")
             elif self.path in GET:
                 self._json(GET[self.path](app))
             elif self.path == "/api/events":
                 self._sse()
             else:
                 self._json({"error": "not found"}, 404)
+
+        def _send(self, body: bytes, ctype: str, cache: str):
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def _sse(self):
             self.send_response(200)

@@ -63,6 +63,7 @@ if nmcli -t -f NAME con show --active | grep -qx pynth-hotspot; then
     sleep 3; nmcli con up pynth-hotspot >/dev/null || true
 fi
 
+# shellcheck source=/dev/null
 . /etc/default/pynth-wifi
 echo
 echo "Fertig. Web-UI: http://pynth.local (oder :8080)"

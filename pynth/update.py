@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import events, system
+from . import events, gitutil, system
 from .i18n import Msg, lines
 from .storage import load_json, save_json
 from .system import Busy, install_cmd
@@ -168,9 +168,7 @@ class Updater:
         self.broadcast(events.UPDATE, {"state": state, "msg": msg, "log": self.update_log})
 
     def _git(self, *args, timeout=30) -> subprocess.CompletedProcess:
-        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
-        return subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, text=True,
-                              timeout=timeout, env=env)
+        return gitutil.run(self.repo, *args, timeout=timeout)
 
     def _update_worker(self):
         try:

@@ -20,6 +20,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import gitutil
 from .presets import HIDDEN
 from .storage import load_json, save_json
 
@@ -53,8 +54,7 @@ def _git(root: Path, *args) -> subprocess.CompletedProcess | None:
     if not (root / ".git").exists() or not shutil.which("git"):
         return None
     try:
-        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=20,
-                              env=dict(os.environ, LC_ALL="C", GIT_TERMINAL_PROMPT="0"))
+        return gitutil.run(root, *args, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
 

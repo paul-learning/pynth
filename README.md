@@ -475,6 +475,7 @@ deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richte
 deploy/update_guard.py Rückweg nach kaputtem Update (läuft vor jedem Start)
 pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
 pynth/datadir.py  Ordner für Nutzerdaten (~/pynth-data), einmaliger Umzug aus dem Repo
+pynth/gitutil.py  git im Checkout aufrufen (Update, Presets wiederherstellen)
 tests/            pytest (siehe Tests)
 docs/reviews/     Wartbarkeits-Checks (Reports und Refactoring-Plan)
 web/index.html    Web-UI: Seite (Markup), app.css, js/*.js (klassische Skripte, ohne Build)

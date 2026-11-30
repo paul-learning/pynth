@@ -32,7 +32,7 @@ import numpy as np
 from . import dsp, fast, fx
 from .arp import Arp
 from .dsp import lfilter
-from .looper import RUNNING, Looper
+from .looper import BAR_STEPS, RUNNING, Looper, bars_after
 from .params import ParamStore
 from .voices import Voices
 
@@ -102,9 +102,8 @@ class Engine:
     def looper_cmd(self, cmd: str, source: str = "midi"):
         """"record" | "stop" | "play" | "clear" (wird im Audio-Thread ausgefuehrt),
         "bar_add" | "bar_remove": Schleife einen Takt laenger/kuerzer (sofort, ueber den Regler)."""
-        if cmd in ("bar_add", "bar_remove"):
-            bars = self.params.values["looper.bars"] + (1 if cmd == "bar_add" else -1)
-            self.params.set("looper.bars", bars, source=source)
+        if cmd in BAR_STEPS:
+            self.params.set("looper.bars", bars_after(cmd, self.params.values["looper.bars"]), source=source)
         else:
             self.events.put(("loop", cmd, 0))
 
