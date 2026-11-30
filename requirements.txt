@@ -1,4 +1,9 @@
-numpy
-sounddevice
-mido
-python-rtmidi
+# Laufzeit-Abhaengigkeiten (Pi: ~/pynth_venv/bin/pip install -r requirements.txt).
+# Bereiche statt fester Versionen, damit pip auf dem Pi nichts Vorhandenes neu baut.
+# Die obere Grenze haelt die naechste Hauptversion fern, bis sie ausprobiert ist
+# (CI testet mit der neuesten erlaubten numpy). scipy wird nicht mehr gebraucht
+# (IIR-Filter im C-Kern, #64).
+numpy>=1.24,<3
+sounddevice>=0.4.6,<0.6
+mido>=1.3,<2
+python-rtmidi>=1.5,<2
