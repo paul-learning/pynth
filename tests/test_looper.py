@@ -192,3 +192,61 @@ def test_reporter_sends_last_state_with_fresh_position():
     assert not rep.check()
     rig.run(BAR)                                    # Schleifenanfang: neu abgleichen
     assert rep.check() and len(sent) == 2
+
+
+class _GuardList(list):
+    """Liste, die meldet, wenn sie ausserhalb der Aufnahme an Ort und Stelle geaendert wird."""
+    lp = None
+
+    def _check(self):
+        if self.lp.state not in ("countin", "recording"):
+            raise AssertionError(f"events im Zustand {self.lp.state} in place geaendert")
+
+    def _wrap(name):
+        def method(self, *a, **kw):
+            self._check()
+            return getattr(list, name)(self, *a, **kw)
+        return method
+
+    for _n in ("append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse",
+               "__setitem__", "__delitem__", "__iadd__"):
+        locals()[_n] = _wrap(_n)
+    del _n, _wrap
+
+
+def test_saved_copy_is_safe_while_audio_thread_runs(monkeypatch):
+    """#109: loopfile.save (Haupt-Thread) kopiert Looper.events ohne Lock. Das geht nur, weil
+    der Audio-Thread events ausserhalb von Vorzaehler/Aufnahme nie an Ort und Stelle aendert,
+    sondern nur neu zuweist. Prueft genau diese Regel ueber alle Befehle."""
+    class Guarded(Looper):
+        def __setattr__(self, name, value):
+            if name == "events":
+                g = _GuardList(value)
+                g.lp = self
+                value = g
+            super().__setattr__(name, value)
+    rig = Rig(bars=1)
+    rig.lp = Guarded(SR)
+    record_one_bar(rig, [(0, "on", 60), (BEAT, "off", 60)])
+    snaps = [rig.lp.saved()]
+    rig.cmd("record")                               # Overdub
+    rig.run(BEAT)
+    rig.play("on", 62)
+    rig.run(BEAT)
+    rig.play("off", 62)
+    rig.run(BAR)                                    # Durchlauf: Overdub-Noten kommen dazu
+    snaps.append(rig.lp.saved())
+    rig.quantize = "1/4"
+    rig.run(BEAT)
+    rig.bars = 2
+    rig.run(BAR)
+    rig.cmd("stop")
+    rig.cmd("play")
+    rig.run(BEAT)
+    snaps.append(rig.lp.saved())
+    rig.cmd("clear")
+    snaps.append(rig.lp.saved())
+    rig.cmd("record")                               # neue Aufnahme: in place erlaubt, saved() wartet
+    assert rig.lp.saved() is None
+    assert [len(s[1]) for s in snaps] == [2, 4, 4, 0]
+    assert all(type(s[1]) is list for s in snaps)   # Kopie, nicht die Liste des Loopers
