@@ -1,7 +1,7 @@
 """Ordner fuer Nutzerdaten, getrennt vom Git-Checkout.
 
 Standard: ~/pynth-data (auf dem Pi /home/pynth/pynth-data), sonst --data oder PYNTH_DATA.
-Darin: state.json, controller.json, midi_map.json, pin.json, backups/ und presets/ (eigene
+Darin: state.json, loop.json, controller.json, midi_map.json, pin.json, backups/ und presets/ (eigene
 Presets). Die Start-Presets bleiben lesend im Repo (presets/). So aendert Pynth nie Dateien,
 die Git verwaltet, und `git pull` beim Update kann nicht an lokalen Aenderungen scheitern.
 

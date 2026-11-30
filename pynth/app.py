@@ -23,6 +23,7 @@ from . import events
 from .datadir import default_dir, prepare
 from .engine import Engine
 from .events import EventBus
+from .loopfile import LoopFile
 from .params import ParamStore
 from .presets import PresetStore, flatten, nest
 from .storage import load_json, save_json
@@ -42,6 +43,7 @@ class App:
     controller: object
     midi: object = None              # MidiManager oder None (--no-midi)
     audio_info: dict = field(default_factory=dict)
+    loop_file: LoopFile | None = None    # Looper-Schleife in loop.json (#95)
 
     @property
     def state_file(self) -> Path:
@@ -49,6 +51,12 @@ class App:
 
     def save_state(self):
         save_state(self.state_file, self.params)
+
+    def save_all(self):
+        """Ausschalten/Neustart/Beenden: Regler und Looper-Schleife sichern."""
+        self.save_state()
+        if self.loop_file:
+            self.loop_file.save()
 
 
 # ------------------------------ Zustand ------------------------------------
@@ -88,6 +96,8 @@ def build(args) -> App:
     data, presets, params = load_params(args, bus)
     engine = Engine(params, args.samplerate)
     engine.looper.notify = lambda info: bus.publish(events.LOOPER, info)
+    loop_file = LoopFile(data / "loop.json", engine.looper)
+    loop_file.load(params.values["looper.bars"])        # gestoppt, kein Auto-Play
 
     from .controller import Controller
     controller = Controller(params, data / "controller.json")
@@ -100,7 +110,7 @@ def build(args) -> App:
 
     audio_info = {"samplerate": args.samplerate, "blocksize": args.blocksize,
                   "latency_ms": round(args.blocksize / args.samplerate * 1000), "audio": "aus"}
-    return App(args, data, bus, params, presets, engine, controller, midi, audio_info)
+    return App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file)
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
@@ -205,7 +215,7 @@ def run(app: App, led, log_startup):
     from .system import notify_ready
     from .web import serve
     web = build_web(app.bus, params, app.engine, app.presets, app.midi, app.controller, app.audio_info,
-                    app.data / "pin.json", save_state=app.save_state, allow_hosts=args.allow_host)
+                    app.data / "pin.json", save_state=app.save_all, allow_hosts=args.allow_host)
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()
@@ -219,9 +229,11 @@ def run(app: App, led, log_startup):
         if params.dirty:
             params.dirty = False
             app.save_state()
+        app.loop_file.save()                           # Looper-Schleife, nur wenn geaendert
     log.info("Beende ...")
     if params.dirty:
         app.save_state()
+    app.loop_file.save()
     if stream:
         stream.stop()
         stream.close()

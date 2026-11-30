@@ -74,7 +74,7 @@ Zeitstempel in `backups/` (die letzten 30). Zurückholen: Pynth stoppen, gewüns
 über die Datei kopieren, Pynth starten. Jede Änderung an den Bänken steht im Log
 (`journalctl -u pynth | grep Bank`).
 **Nutzerdaten liegen außerhalb des Repos** in `~/pynth-data/` (auf dem Pi
-`/home/pynth/pynth-data/`, anderer Ort: `--data` oder `PYNTH_DATA`): `state.json`,
+`/home/pynth/pynth-data/`, anderer Ort: `--data` oder `PYNTH_DATA`): `state.json`, `loop.json`,
 `controller.json`, `midi_map.json`, `pin.json`, `backups/` und eigene Presets in `presets/`.
 Pynth ändert nie Dateien im Repo, darum kann `git pull` (auch der Update-Knopf) nicht an
 lokalen Änderungen scheitern. Die 6 Start-Presets bleiben im Repo: Speichern unter ihrem Namen
@@ -407,7 +407,11 @@ Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
 * **Live-Ansicht**: oben ein Looper-Streifen mit Record/Stop/Play, Position (Takt.Schlag), den
   vier Schlägen, einem Balken mit Takt-Strichen, Takte −/+, BPM, Click und Quantisierung
   (antippen schaltet um). Hochkant stehen die Einstellungen in einer Zeile darunter.
-* Panic stoppt auch die Wiedergabe. Die Schleife wird nicht gespeichert (weg nach Neustart).
+* Panic stoppt auch die Wiedergabe.
+* Die Schleife bleibt über Neustart, Update und Ausschalten erhalten (`loop.json` in den
+  Nutzerdaten, stromausfallsicher wie `state.json`). Gesichert wird, wenn sie sich ändert (alle 5 s
+  geprüft und beim Ausschalten/Neustart); nach dem Start steht der Looper auf „bereit“, Play spielt sie.
+  Wird beim Ausschalten gerade aufgenommen, bleibt die zuletzt fertige Schleife.
 
 ## Stimmen und Arpeggiator
 
@@ -436,6 +440,7 @@ pynth/midi.py     MIDI-Eingang, Hotplug, CC-Mapping, Learn
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)
+pynth/loopfile.py Looper-Schleife in loop.json sichern und beim Start laden
 pynth/web.py      HTTP-API + SSE
 pynth/leds.py     Status-LED (startet / spielbereit / Fehler)
 pynth/system.py   Ausschalten / Neustart (sudo-Regel: deploy/install-system.sh)

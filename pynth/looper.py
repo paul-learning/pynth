@@ -30,7 +30,8 @@ Anschlag rueckt aufs Raster, das Loslassen um denselben Betrag (die Notenlaenge 
 Regler drehen wirkt sofort auf alles, "aus" bringt das Original-Timing zurueck.
 
 Alles hier laeuft im Audio-Thread (Engine.render), Befehle kommen ueber die
-Event-Queue der Engine.
+Event-Queue der Engine. Gespeichert wird woanders (loopfile.py, Haupt-Thread): der Looper
+zaehlt nur `rev` hoch, wenn sich die Schleife aendert, und `saved()` liefert eine Kopie.
 """
 from __future__ import annotations
 
@@ -78,6 +79,7 @@ class Looper:
         self._pedal = False
         self._sounding: set[int] = set()        # von der Schleife angeschlagen, noch nicht losgelassen
         self._skip: set[int] = set()            # seq: beim naechsten Durchlauf einmal auslassen
+        self.rev = 0                            # zaehlt hoch, wenn sich die Schleife aendert (Speichern)
 
     @property
     def length(self) -> float:
@@ -93,6 +95,27 @@ class Looper:
         return {"state": self.state, "pos": round(self.pos, 4), "bars": self.bars,
                 "beats": BEATS_PER_BAR, "bpm": self.bpm, "notes": self.notes(),
                 "running": self.state in RUNNING, "label": short, "text": text}
+
+    # ------------------------------ Speichern ------------------------------
+    def saved(self):
+        """(rev, Kopie der Schleife) fuer loopfile.py (Haupt-Thread), oder None, solange eine
+        Aufnahme laeuft. Im Audio-Thread wird `events` nur neu zugewiesen, ausser bei der
+        Aufnahme (append): die Kopie ist also immer eine fertige Fassung."""
+        rev = self.rev
+        if self.state in ("countin", "recording"):
+            return None
+        return rev, list(self.events)
+
+    def restore(self, events: list, bars: int = 4):
+        """Gespeicherte Schleife laden (beim Start, bevor Audio laeuft). Startet gestoppt."""
+        self.events = sorted(tuple(e) for e in events)
+        self._seq = max((max(e[1], e[5]) for e in self.events), default=0)
+        self.pending, self._early = [], []
+        self.bars = max(1, min(MAX_BARS, int(bars)))
+        self._rebuild()
+        self.pos, self._idx = 0.0, 0
+        self.state = "stopped" if any(e[2] == "on" for e in self.events) else "empty"
+        self.rev = 0
 
     def _set(self, state: str):
         self.state = state
@@ -166,6 +189,7 @@ class Looper:
                 return s == "playing"               # Neustart von vorn: alte Noten aus
         elif cmd == "clear":
             self.events, self.pending, self._early, self._play = [], [], [], []
+            self.rev += 1
             self._sounding.clear()
             self._skip.clear()
             self._idle()
@@ -200,6 +224,7 @@ class Looper:
 
     def _rebuild(self):
         """Gespielte Fassung neu: Anschlaege aufs Raster, Loslassen um denselben Betrag."""
+        self.rev += 1
         L = self.length
         if not self.grid:
             self._play = list(self.events)
