@@ -29,6 +29,8 @@ POST /api/wifi/connect{"ssid": "MeinWLAN", "password": "..."}  verbindet im Hint
 POST /api/wifi/hotspot                                    Hotspot jetzt starten
 POST /api/wifi/known                                      Hotspot aus, bekanntes WLAN suchen (sonst Hotspot wieder an)
 POST /api/wifi/rescan                                     WLAN-Liste neu (im Hotspot ca. 20 s weg)
+GET  /api/wifi/hotspot                                    Hotspot-Name und -Passwort (#67)
+POST /api/wifi/hotspot/password  {"password": "..."}      Hotspot-Passwort aendern (Hotspot startet neu)
 GET  /api/diag        Diagnose: CPU, Audio-Last, Python-Verzoegerung, Temperatur (siehe diag.py)
 GET  /api/system      {"setup": true, "busy": null}       Ausschalten/Neustart eingerichtet?
 POST /api/system/poweroff                                 Zustand sichern, Pi ausschalten
@@ -282,6 +284,7 @@ def make_handler(app: App):
 GET = {
     "/api/state": lambda a: a.state(),
     "/api/wifi": lambda a: a.wifi.status(),
+    "/api/wifi/hotspot": lambda a: a.wifi.hotspot_info(),
     "/api/diag": lambda a: {**a.diag.snap, "text": a.diag.text()},
     "/api/system": lambda a: a.system.status(),
 }
@@ -333,9 +336,12 @@ def _range(app, d):
     return {"ok": ok, "param": app.params.schema_of(d["id"])}, 200 if ok else 400
 
 
-def _wifi_connect(app, d):
-    ok = app.wifi.connect(d["ssid"], d.get("password", ""))
+def _busy(ok):
     return {"ok": ok, "error": None if ok else "WLAN ist gerade beschaeftigt"}
+
+
+def _wifi_connect(app, d):
+    return _busy(app.wifi.connect(d["ssid"], d.get("password", "")))
 
 
 def _do(fn):
@@ -371,6 +377,7 @@ POST = {
     "/api/wifi/hotspot": lambda a, d: {"ok": a.wifi.hotspot()},
     "/api/wifi/known": lambda a, d: {"ok": a.wifi.known()},
     "/api/wifi/rescan": lambda a, d: {"ok": a.wifi.rescan()},
+    "/api/wifi/hotspot/password": lambda a, d: _busy(a.wifi.set_hotspot_psk(d.get("password"))),
     "/api/system/poweroff": lambda a, d: a.system.power("poweroff"),
     "/api/system/reboot": lambda a, d: a.system.power("reboot"),
     "/api/system/update": lambda a, d: a.system.update(d.get("pin")),

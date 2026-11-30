@@ -42,6 +42,7 @@ ROUTES = [
     ("/api/range", {"id": "looper.bpm", "min": 60, "max": 180}, 200),
     ("/api/range", {"id": "looper.bpm", "min": 100, "max": 100}, 400),
     ("/api/panic", {}, 200),
+    ("/api/wifi/hotspot/password", {"password": "kurz"}, 400),     # gueltige rufen sudo
     ("/api/gibtsnicht", {}, 404),
 ]
 

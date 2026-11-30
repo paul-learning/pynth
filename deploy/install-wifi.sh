@@ -11,6 +11,7 @@ if [ "${1:-}" = --uninstall ]; then
     nmcli con down pynth-hotspot 2>/dev/null || true
     nmcli con delete pynth-hotspot 2>/dev/null || true
     nft delete table ip pynth 2>/dev/null || true
+    rm -rf /var/lib/pynth-wifi
     rm -f /etc/systemd/system/pynth-wifi.service /etc/sudoers.d/pynth-wifi /usr/local/sbin/pynth-wifi \
           /etc/NetworkManager/dnsmasq-shared.d/pynth.conf \
           /etc/NetworkManager/conf.d/pynth-powersave.conf
@@ -66,4 +67,5 @@ fi
 echo
 echo "Fertig. Web-UI: http://pynth.local (oder :8080)"
 echo "Ohne bekanntes WLAN startet nach ${GRACE:-60}s der Hotspot \"${HOTSPOT_SSID:-pynth}\""
-echo "(Passwort in /etc/default/pynth-wifi), dann: http://pynth.home oder http://10.42.0.1"
+echo "mit dem Passwort: $(/usr/local/sbin/pynth-wifi psk | sed -n 2p)"
+echo "(aendern in der Web-UI, Kasten WLAN), dann: http://pynth.home oder http://10.42.0.1"

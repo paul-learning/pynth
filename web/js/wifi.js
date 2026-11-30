@@ -17,7 +17,30 @@ function setWifi(w) {
   $('#wifiscan').textContent = tr(hs ? 'Liste zeigen' : 'WLANs suchen');
   if (hs && $('#wifi').open && !wifiListed && !w.busy) showWifiList();   // im Hotspot gleich die Liste zeigen
   if (w.last && !w.busy) { const m = $('#wifimsg'); m.textContent = tr(w.last.msg); m.className = w.last.ok ? 'ok' : 'err'; }
+  $('#hspwgo').disabled = !!w.busy || !w.setup;
+  wifiMode = w.mode;
+  if ($('#wifi').open && !w.busy && w.setup) loadHotspot();
 }
+// --- Hotspot-Passwort (#67): Name, Passwort und Grenzen kommen vom Server ---
+let wifiMode = null, hsLimits = {min: 8, max: 63};
+const loadHotspot = () => fetch('/api/wifi/hotspot').then(r => r.json()).then(h => {
+  hsLimits = h; $('#hspw').maxLength = h.max;
+  $('#hsinfo').innerHTML = h.ok ? tr('Hotspot „{ssid}“, Passwort: {pw}', {ssid: esc(h.ssid), pw: `<code>${esc(h.password)}</code>`})
+    : esc(tr(h.error));
+}).catch(() => {});
+$('#hspwgo').onclick = async () => {
+  const password = $('#hspw').value, m = $('#hspwmsg');
+  if (password.length < hsLimits.min || password.length > hsLimits.max) {
+    m.textContent = tr('Passwort muss {min} bis {max} Zeichen haben', {min: hsLimits.min, max: hsLimits.max}); m.className = 'err'; return; }
+  if (wifiMode === 'hotspot' && !confirm(tr('Du bist wahrscheinlich über den Hotspot hier. Der Hotspot startet mit dem neuen '
+    + 'Passwort neu, die Verbindung reißt kurz ab: danach am Tablet das WLAN „{ssid}“ mit dem neuen Passwort verbinden. Weiter?', {ssid: hsLimits.ssid || 'pynth'}))) return;
+  const r = await post('/api/wifi/hotspot/password', {password});
+  m.className = r.ok ? '' : 'err';
+  const done = wifiMode === 'hotspot' ? tr('Hotspot startet mit dem neuen Passwort neu. Tablet neu verbinden, dann Seite neu laden.')
+    : tr('Gespeichert. Gilt ab dem nächsten Hotspot-Start.');
+  m.textContent = r.ok ? done : tr(r.error);
+  if (r.ok) $('#hspw').value = '';
+};
 let wifiListed = false;
 const loadWifi = () => fetch('/api/wifi').then(r => r.json()).then(setWifi).catch(() => {});
 $('#wifi').addEventListener('toggle', () => {

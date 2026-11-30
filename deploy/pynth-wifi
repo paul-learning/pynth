@@ -10,8 +10,15 @@
 #   pynth-wifi known     Hotspot aus, bekanntes WLAN in Reichweite suchen und verbinden
 #                        (sonst Hotspot wieder an)
 #   pynth-wifi rescan    WLAN-Liste neu (im Hotspot: Hotspot dafuer ca. 20 s aus)
+#   pynth-wifi psk       Hotspot-Name und -Passwort ausgeben (zwei Zeilen, fuer die Web-UI)
+#   pynth-wifi setpsk    neues Hotspot-Passwort von stdin (8 bis 63 Zeichen). Laeuft der Hotspot,
+#                        startet er damit neu (verbundene Geraete muessen sich neu verbinden).
 #
-# Die Web-UI (Benutzer pynth) darf per sudo genau scan/connect/hotspot aufrufen
+# Hotspot-Passwort (#67): steht in /var/lib/pynth-wifi/hotspot-psk (nur root), nicht im Repo.
+# Fehlt die Datei, wird einmal ein zufaelliges Passwort erzeugt und gespeichert (ein selbst
+# gesetztes HOTSPOT_PSK aus /etc/default/pynth-wifi wird uebernommen). Aendern: Web-UI, "WLAN".
+#
+# Die Web-UI (Benutzer pynth) darf per sudo genau diese Befehle (ausser watch) aufrufen
 # (deploy/pynth-wifi.sudoers). Installiert wird das Skript nach /usr/local/sbin, damit
 # der Benutzer pynth es nicht veraendern kann.
 set -u
@@ -19,7 +26,7 @@ export LC_ALL=C
 
 IFACE=wlan0
 HOTSPOT_SSID=pynth
-HOTSPOT_PSK=pynthpynth
+HOTSPOT_PSK=                     # nur noch zum Uebernehmen, sonst gilt $PSK_FILE
 GRACE=60
 RETRY=300
 TICK=10
@@ -29,6 +36,8 @@ TICK=10
 HOTSPOT=pynth-hotspot            # Name des NetworkManager-Profils
 RUN=/run/pynth-wifi
 SCAN_CACHE=$RUN/scan
+PSK_FILE=/var/lib/pynth-wifi/hotspot-psk
+OLD_PSK=pynthpynth               # frueherer Standard aus dem Repo, wird nicht uebernommen
 mkdir -p "$RUN"
 
 log() { echo "pynth-wifi: $*" >&2; }
@@ -56,9 +65,55 @@ has_clients() {
     iw dev "$IFACE" station dump 2>/dev/null | grep -qE '^[[:space:]]*authorized:[[:space:]]*yes'
 }
 
+# WPA2-Passphrase: 8 bis 63 druckbare ASCII-Zeichen (Leerzeichen erlaubt)
+valid_psk() {
+    [ "${#1}" -ge 8 ] && [ "${#1}" -le 63 ] && [[ $1 != *[![:print:]]* ]]
+}
+
+# 12 Zeichen ohne Verwechsler (0/o, 1/l/i), in Dreiergruppen: gut am Handy abzutippen
+random_psk() {
+    local raw
+    raw=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' </dev/urandom | head -c 12)
+    echo "${raw:0:3}-${raw:3:3}-${raw:6:3}-${raw:9:3}"
+}
+
+# $1 = Passwort. Mit $2 = new nur anlegen, wenn noch keins da ist (sonst ueberschreiben)
+save_psk() {
+    local tmp dir
+    dir=$(dirname "$PSK_FILE")
+    mkdir -p "$dir" && chmod 0700 "$dir" || return 1
+    tmp=$(mktemp "$PSK_FILE.XXXXXX") || return 1
+    if ! printf '%s\n' "$1" > "$tmp"; then rm -f "$tmp"; return 1; fi
+    if [ "${2:-}" = new ]; then
+        ln "$tmp" "$PSK_FILE" 2>/dev/null        # atomar; war ein anderer Aufruf schneller, gilt seins
+        rm -f "$tmp"
+        [ -r "$PSK_FILE" ]
+    else
+        mv -f "$tmp" "$PSK_FILE"
+    fi
+}
+
+# HOTSPOT_PSK aus $PSK_FILE, beim ersten Mal anlegen
+load_psk() {
+    local psk=""
+    [ -r "$PSK_FILE" ] && IFS= read -r psk < "$PSK_FILE"
+    if ! valid_psk "$psk"; then
+        if valid_psk "$HOTSPOT_PSK" && [ "$HOTSPOT_PSK" != "$OLD_PSK" ]; then
+            psk=$HOTSPOT_PSK                        # selbst gesetzt in /etc/default/pynth-wifi
+        else
+            psk=$(random_psk)
+        fi
+        log "lege Hotspot-Passwort an ($PSK_FILE)"
+        save_psk "$psk" new || { log "kann $PSK_FILE nicht schreiben"; return 1; }
+        IFS= read -r psk < "$PSK_FILE"
+    fi
+    HOTSPOT_PSK=$psk
+}
+
 # WPA2/AES, kein PMF und kein Stromsparen: mit PMF scheitern viele Tablets/Handys am
 # Onboard-WLAN (brcmfmac) im Hotspot-Modus mit "Verbindung fehlgeschlagen".
 ensure_hotspot_profile() {
+    load_psk || return 1
     if ! nmcli -t -f NAME con show | unesc | grep -qxF "$HOTSPOT"; then
         log "lege Hotspot-Profil an (SSID $HOTSPOT_SSID)"
         nmcli con add type wifi ifname "$IFACE" con-name "$HOTSPOT" autoconnect no ssid "$HOTSPOT_SSID" >/dev/null || return 1
@@ -270,6 +325,27 @@ cmd_rescan() {
     echo "WLAN-Liste aktualisiert"
 }
 
+cmd_psk() {
+    load_psk || { echo "Hotspot-Passwort nicht lesbar"; return 1; }
+    printf '%s\n%s\n' "$HOTSPOT_SSID" "$HOTSPOT_PSK"
+}
+
+cmd_setpsk() {
+    local psk=""
+    IFS= read -r psk || true
+    valid_psk "$psk" || { echo "Passwort muss 8 bis 63 Zeichen haben"; return 2; }
+    exec 9>"$RUN/lock"
+    flock -w 60 9 || { echo "WLAN ist gerade beschaeftigt"; return 1; }
+    save_psk "$psk" || { echo "Passwort konnte nicht gespeichert werden"; return 1; }
+    ensure_hotspot_profile || { echo "Hotspot-Profil konnte nicht geaendert werden"; return 1; }
+    if [ "$(state)" = hotspot ]; then
+        sleep 2                                    # Antwort an die Web-UI kommt noch raus
+        log "Hotspot-Passwort geaendert, starte Hotspot neu"
+        nmcli -w 30 con up "$HOTSPOT" >/dev/null
+    fi
+    echo "Hotspot-Passwort geaendert"
+}
+
 case "${1:-}" in
     watch) cmd_watch ;;
     scan) cmd_scan ;;
@@ -277,5 +353,7 @@ case "${1:-}" in
     hotspot) cmd_hotspot ;;
     known) cmd_known ;;
     rescan) cmd_rescan ;;
-    *) echo "Aufruf: $0 watch|scan|connect|hotspot|known|rescan" >&2; exit 2 ;;
+    psk) cmd_psk ;;
+    setpsk) cmd_setpsk ;;
+    *) echo "Aufruf: $0 watch|scan|connect|hotspot|known|rescan|psk|setpsk" >&2; exit 2 ;;
 esac
