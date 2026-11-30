@@ -76,6 +76,10 @@ def _slug(name: str) -> str:
     return s or "preset"
 
 
+def _clean(name) -> str:
+    return str(name or "").strip()[:60]
+
+
 def _name_of(f: Path) -> str | None:
     try:
         return json.loads(f.read_text()).get("name", f.stem)
@@ -146,18 +150,47 @@ class PresetStore:
             self._set_hidden(hidden - {name})
         return f
 
-    def save_current(self, params, name) -> str:
-        """Aktuelle Werte als Preset sichern und zum aktiven machen. Liefert den bereinigten Namen."""
-        name = str(name).strip()[:60] or "Unbenannt"
+    def save_current(self, params, name, overwrite: bool = False) -> dict:
+        """Aktuelle Werte als Preset sichern und zum aktiven machen.
+
+        Gibt es den Namen schon (und ist es nicht das gerade geladene Preset), wird nur mit
+        overwrite=True ueberschrieben, sonst {"ok": False, "exists": name} (Browser fragt nach, #31).
+        """
+        name = _clean(name) or "Unbenannt"
+        if not overwrite and name != params.preset_name and name in self._all():
+            return {"ok": False, "exists": name}
         self.save(name, params.values)
         params.preset_name = name
-        params.bus.publish(events.PRESETS, {"presets": self.list(), "preset": name})
-        return name
+        self._publish(params)
+        return {"ok": True, "name": name}
+
+    def rename(self, params, old: str, new: str, overwrite: bool = False) -> dict:
+        """Preset umbenennen (#31). Ein Start-Preset wird als eigenes unter neuem Namen gesichert
+        und unter dem alten ausgeblendet. Gibt es den neuen Namen schon: wie save_current."""
+        new = _clean(new)
+        if not new:
+            raise ValueError("Name fehlt")
+        f = self._find(old)
+        if f is None:
+            raise KeyError(old)
+        if new == old:
+            return {"ok": True, "name": new}
+        if not overwrite and new in self._all():
+            return {"ok": False, "exists": new}
+        self.save(new, flatten(json.loads(f.read_text())))     # erst neu schreiben, dann alt weg
+        self._drop(old)
+        if params.preset_name == old:
+            params.preset_name = new
+        self._publish(params)
+        return {"ok": True, "name": new}
+
+    def _publish(self, params):
+        params.bus.publish(events.PRESETS, {"presets": self.list(), "preset": params.preset_name})
 
     def remove(self, params, name: str) -> bool:
         """Preset loeschen (Start-Presets nur ausblenden) und die Liste neu melden."""
         ok = self.delete(name)
-        params.bus.publish(events.PRESETS, {"presets": self.list(), "preset": params.preset_name})
+        self._publish(params)
         return ok
 
     def delete(self, name: str) -> bool:
@@ -169,3 +202,11 @@ class PresetStore:
             self._set_hidden(self._hidden() | {name})
             return True
         return False
+
+    def _drop(self, name: str):
+        """Name ganz verschwinden lassen: eigene Datei weg und ein gleichnamiges Start-Preset ausblenden."""
+        f = self._scan(self.folder).get(name)
+        if f is not None:
+            f.unlink()
+        if name in self._scan(self.builtin):
+            self._set_hidden(self._hidden() | {name})

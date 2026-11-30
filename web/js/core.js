@@ -168,7 +168,9 @@ function refreshMidi() {
     + (midi.last ? '  |  ' + tr('zuletzt: {msg}', {msg: tr(midi.last)}) : '');
 }
 
+let curPreset = '';
 function setPresets(list, current) {
+  curPreset = current;
   const sel = $('#presets'); sel.innerHTML = '';
   const cur = document.createElement('option'); cur.value = ''; cur.textContent = tr('Aktuell: {name}', {name: current});
   sel.appendChild(cur);

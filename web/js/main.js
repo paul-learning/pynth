@@ -31,8 +31,20 @@ async function init() {
 }
 
 $('#presets').onchange = e => { if (e.target.value) post('/api/preset/load', {name: e.target.value}); };
-$('#save').onclick = () => post('/api/preset/save', {name: $('#pname').value || tr('Unbenannt')});
-$('#del').onclick = () => { const n = $('#presets').value || $('#pname').value; if (n) post('/api/preset/delete', {name: n}); };
+// Speichern/Umbenennen: gibt es den Namen schon, meldet der Pi {exists} und wir fragen nach (#31)
+async function presetPost(url, body) {
+  const r = await post(url, body);
+  if (r.exists && confirm(tr('Preset "{name}" gibt es schon. Überschreiben?', {name: r.exists})))
+    await post(url, {...body, overwrite: true});
+}
+$('#save').onclick = () => presetPost('/api/preset/save', {name: $('#pname').value || tr('Unbenannt')});
+$('#rename').onclick = () => {
+  const from = curPreset; let to = $('#pname').value.trim();
+  if (!to || to === from) to = (prompt(tr('Neuer Name für "{name}":', {name: from}), from) || '').trim();
+  if (to && to !== from) presetPost('/api/preset/rename', {from, to});
+};
+$('#del').onclick = () => { const n = $('#presets').value || $('#pname').value;
+  if (n && confirm(tr('Preset "{name}" löschen?', {name: n}))) post('/api/preset/delete', {name: n}); };
 $('#panic').onclick = () => post('/api/panic');
 
 // --- Test-Klaviatur (Maus/Touch + Computertastatur) ---

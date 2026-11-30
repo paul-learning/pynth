@@ -34,6 +34,12 @@ EN = {
     "Speichern": "Save",
     "Ausgewähltes Preset löschen": "Delete selected preset",
     "Löschen": "Delete",
+    "Umbenennen": "Rename",
+    "Aktuelles Preset umbenennen (neuen Namen ins Feld schreiben oder danach eingeben)":
+        "Rename current preset (type the new name in the field, or enter it afterwards)",
+    'Preset "{name}" gibt es schon. Überschreiben?': 'Preset "{name}" already exists. Overwrite?',
+    'Neuer Name für "{name}":': 'New name for "{name}":',
+    'Preset "{name}" löschen?': 'Delete preset "{name}"?',
     "Alle Noten aus": "All notes off",
     "Zwischen Detail-Ansicht und Live-Ansicht (nur die 8 Knobs der aktiven Bank) wechseln":
         "Switch between detail view and live view (only the 8 knobs of the active bank)",
