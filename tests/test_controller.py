@@ -88,25 +88,33 @@ class _CC:
         return {"type": self.type, "channel": 0, "control": self.control, "value": self.value}
 
 
-def test_midi_learn_on_bank_knob_goes_into_active_bank(tmp_path):
+def _midi(ps, c, tmp_path):
     from pynth.midi import MidiManager
+    from pynth.midimap import MidiMap
+    mm = MidiMap(ps, tmp_path / "midi_map.json", c)
+    midi = MidiManager(None, ps.bus, mm, c)
+    mm.on_change = midi.announce
+    c.on_learned = mm.forget_spec
+    return midi
+
+
+def test_midi_learn_on_bank_knob_goes_into_active_bank(tmp_path):
     ps, c = make(tmp_path)
-    midi = MidiManager(None, ps, tmp_path / "midi_map.json", c)
+    midi = _midi(ps, c, tmp_path)
     c.config["knobs"][0] = "cc:1:21"
     c.set_bank(2)
-    midi.learn("lfo.rate")
+    midi.map.learn("lfo.rate")
     midi._on_message(_CC(21, 10))
     assert c.config["banks"][2]["params"][0] == "lfo.rate"
-    assert "1:21" not in midi.mapping and midi.learn_target is None
+    assert "1:21" not in midi.map.mapping and midi.map.learn_target is None
     assert "Knob 1 in Bank 3" in midi.last_message
 
 
 def test_midi_learn_on_other_cc_maps_directly(tmp_path):
-    from pynth.midi import MidiManager
     ps, c = make(tmp_path)
-    midi = MidiManager(None, ps, tmp_path / "midi_map.json", c)
-    midi.learn("lfo.rate")
+    midi = _midi(ps, c, tmp_path)
+    midi.map.learn("lfo.rate")
     midi._on_message(_CC(74, 127))
-    assert midi.mapping == {"1:74": "lfo.rate"}
+    assert midi.map.mapping == {"1:74": "lfo.rate"}
     assert ps.values["lfo.rate"] == ps.params["lfo.rate"].max     # Wert gilt sofort
     assert "kein Bank-Knob" in midi.last_message

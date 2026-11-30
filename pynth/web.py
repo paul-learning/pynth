@@ -319,7 +319,7 @@ def _note(app, d):
 
 def _ctrl_learn(app, d):
     if app.midi:
-        app.midi.learn(None)                  # nur ein Learn gleichzeitig
+        app.midi.map.learn(None)              # nur ein Learn gleichzeitig
     _need(app.controller).learn(d.get("slot"), int(d.get("index", 0)), bool(d.get("wizard")))
     return OK
 
@@ -363,8 +363,8 @@ POST = {
     "/api/preset/save": lambda a, d: a.presets.save_current(a.params, d["name"], bool(d.get("overwrite"))),
     "/api/preset/rename": lambda a, d: a.presets.rename(a.params, d["from"], d["to"], bool(d.get("overwrite"))),
     "/api/preset/delete": lambda a, d: {"ok": a.presets.remove(a.params, d["name"])},
-    "/api/midi/learn": _do(lambda a, d: _need(a.midi).learn(d.get("id"))),
-    "/api/midi/unmap": _do(lambda a, d: _need(a.midi).unmap(d["id"])),
+    "/api/midi/learn": _do(lambda a, d: _need(a.midi).map.learn(d.get("id"))),
+    "/api/midi/unmap": _do(lambda a, d: _need(a.midi).map.unmap(d["id"])),
     "/api/ctrl/bank": _do(lambda a, d: _need(a.controller).set_bank(int(d["bank"]))),
     "/api/ctrl/learn": _ctrl_learn,
     "/api/ctrl/clear": _do(lambda a, d: _need(a.controller).clear(d["slot"], int(d["index"]))),

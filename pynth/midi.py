@@ -1,10 +1,9 @@
-"""MIDI-Eingang (USB, BLE, alles was ALSA/rtmidi sieht) mit CC-Mapping + MIDI-Learn.
+"""MIDI-Eingang (USB, BLE, alles was ALSA/rtmidi sieht): Nachricht -> Aufruf, sonst nichts.
 
 - Neue Geraete werden alle paar Sekunden automatisch erkannt (Hotplug).
-- Mapping liegt in midi_map.json: {"<kanal>:<cc>": "<param-id>"}, Kanal 1-16.
-- MIDI-Learn: In der Web-UI "L" am Regler druecken, dann Knopf am Controller drehen.
-- CC 64 = Sustain-Pedal, CC 123 = All Notes Off sind fest belegt.
-- Knob-Baenke, Pads und Mod-Rad: siehe controller.py (Vorrang vor midi_map.json).
+- Reihenfolge je CC: Controller (Knob-Baenke, Pads, Mod-Rad, controller.py), dann die
+  Direkt-Belegung samt Learn (midimap.py), dann fest CC 64 = Sustain, CC 123 = All Notes Off.
+- MIDI-Monitor (rohe Nachrichten) und "zuletzt"-Anzeige fuer die Web-UI.
 """
 from __future__ import annotations
 
@@ -12,11 +11,8 @@ import logging
 import threading
 import time
 from collections import deque
-from pathlib import Path
 
 from . import events
-from .params import RENAMED_CONTROLS as RENAMED
-from .storage import load_json, save_json
 
 log = logging.getLogger("pynth.midi")
 
@@ -30,13 +26,11 @@ MMC_TEXT = {"bar_add": "Takt +", "bar_remove": "Takt −"}
 
 
 class MidiManager:
-    def __init__(self, engine, params, map_file: Path, controller=None):
+    def __init__(self, engine, bus, midimap, controller=None):
         self.engine = engine
+        self.bus = bus
+        self.map = midimap                           # Direkt-Belegung + Learn (midimap.py)
         self.controller = controller
-        self.params = params
-        self.map_file = Path(map_file)
-        self.mapping: dict[str, str] = {}
-        self.learn_target: str | None = None
         self.ports: dict[str, object] = {}
         self.last_message = ""
         self._last_shown = 0.0
@@ -44,61 +38,15 @@ class MidiManager:
         self.log: deque[str] = deque(maxlen=40)      # MIDI-Monitor (rohe Nachrichten)
         self._last_raw: dict[str, float] = {}
         self._stop = threading.Event()
-        # Ein rtmidi-Thread pro Port plus HTTP-Threads aendern Mapping und Learn-Zustand (#63).
-        # Reihenfolge: erst dieses Lock, dann das des Controllers (nie umgekehrt).
+        # Ein rtmidi-Thread pro Port: Nachrichten nacheinander abarbeiten (#63). Controller und
+        # MidiMap haben eigene Locks; dieses wird immer zuerst genommen.
         self._lock = threading.RLock()
-        self._load_map()
-
-    def forget_spec(self, spec: str):
-        """Eingang wurde als Controller-Knob/Pad gelernt -> alte Direkt-Belegung (L) loeschen,
-        sonst steuert ein Knopf je nach Weg mal das eine, mal das andere."""
-        kind, _, key = spec.partition(":")
-        with self._lock:
-            if kind == "cc" and key in self.mapping:
-                log.info("MIDI-Map: %s -> %s entfernt (jetzt Controller-Knob)", key, self.mapping[key])
-                del self.mapping[key]
-                self._save_map()
-                self._announce()
-
-    # ----------------------------- Mapping -----------------------------
-    def _load_map(self):
-        data = load_json(self.map_file, {})
-        if not isinstance(data, dict):
-            data = {}
-        raw = dict(data)
-        data = {k: RENAMED.get(v, v) for k, v in data.items()}   # alte IDs uebernehmen
-        self.mapping = {k: v for k, v in data.items() if v in self.params.params}
-        if raw and self.mapping != raw:
-            self._save_map()
-
-    def _save_map(self):
-        try:
-            save_json(self.map_file, self.mapping, sort_keys=True, history=True)
-        except OSError as e:
-            log.warning("Kann %s nicht schreiben: %s", self.map_file, e)
-
-    def learn(self, pid: str | None):
-        """Direkt-Belegung anlernen (pid None = abbrechen). Bricht ein Controller-Learn ab."""
-        with self._lock:
-            if pid and self.controller:
-                self.controller.learn(None)
-            self.learn_target = pid if pid in self.params.params else None
-            self._announce()
-
-    def unmap(self, pid: str):
-        log.info("Zuordnung von %s entfernt", pid)
-        with self._lock:
-            self.mapping = {k: v for k, v in self.mapping.items() if v != pid}
-            self._save_map()
-            if self.controller:
-                self.controller.unassign_param(pid)
-            self._announce()
 
     def info(self) -> dict:
         """Kopie: wird spaeter in einem HTTP-Thread zu JSON, waehrend MIDI weiter aendert."""
         with self._lock:
-            return {"ports": list(self.ports), "map": dict(self.mapping),
-                    "learn": self.learn_target, "last": self.last_message, "log": list(self.log)}
+            return {"ports": list(self.ports), **self.map.info(), "last": self.last_message,
+                    "log": list(self.log)}
 
     def _raw(self, msg, port: str):
         """Jede Nachricht roh in den MIDI-Monitor (Web-UI), Dauer-Nachrichten gedrosselt."""
@@ -114,10 +62,10 @@ class MidiManager:
         line = (f"{time.strftime('%H:%M:%S')}  {port[:20]}  "
                 + (f"Kanal {ch + 1:2d}  " if ch is not None else "") + f"{typ} {rest}")
         self.log.append(line)
-        self.params.bus.publish(events.MIDIRAW, line)
+        self.bus.publish(events.MIDIRAW, line)
 
-    def _announce(self):
-        self.params.bus.publish(events.MIDI, self.info())
+    def announce(self):
+        self.bus.publish(events.MIDI, self.info())
 
     def _show(self, text: str, hold: float = 0.0):
         """Letzte MIDI-Nachricht in der Web-UI anzeigen (max. ~10x pro Sekunde).
@@ -130,25 +78,7 @@ class MidiManager:
         self.last_message = text
         if hold or now - self._last_shown > 0.1:
             self._last_shown = now
-            self.params.bus.publish(events.MIDILAST, text)
-
-    def _learn(self, key: str) -> bool:
-        """CC key ("1:74") fuer learn_target anlernen. True = als Bank-Knob gelernt (Wert nicht setzen)."""
-        pid, ctl = self.learn_target, self.controller
-        self.mapping = {k: v for k, v in self.mapping.items() if v != pid}
-        in_bank = False
-        if ctl:
-            in_bank, hint, hold = ctl.learn_direct(f"cc:{key}", pid)
-            self._show(hint, hold=hold)
-        if in_bank:
-            self.mapping.pop(key, None)
-        else:
-            self.mapping[key] = pid
-            log.info("MIDI-Learn: %s -> %s", key, pid)
-        self.learn_target = None
-        self._save_map()
-        self._announce()
-        return in_bank
+            self.bus.publish(events.MIDILAST, text)
 
     # ----------------------------- Eingang -----------------------------
     def _on_message(self, msg, port: str = ""):
@@ -196,12 +126,12 @@ class MidiManager:
             elif t == "control_change":
                 key = f"{msg.channel + 1}:{msg.control}"
                 self._show(f"CC {msg.control} (Kanal {msg.channel + 1}) = {msg.value}")
-                if not self.learn_target and ctl and ctl.handle_cc(msg.channel + 1, msg.control, msg.value):
+                if not self.map.learn_target and ctl and ctl.handle_cc(msg.channel + 1, msg.control, msg.value):
                     return
-                if self.learn_target and self._learn(key):
-                    return
-                if key in self.mapping:
-                    self.params.set_norm(self.mapping[key], msg.value / 127.0, source="midi")
+                done = self.map.handle_cc(key, msg.value)
+                if done is not None:
+                    if done[0]:
+                        self._show(*done)
                 elif msg.control == 64:
                     self.engine.sustain_pedal(msg.value >= 64)
                 elif msg.control == 123:
@@ -235,7 +165,7 @@ class MidiManager:
                 log.warning("Kann %s nicht oeffnen: %s", name, e)
         if ports.keys() != self.ports.keys():
             self.ports = ports
-            self._announce()
+            self.announce()
 
     def start(self, interval: float = 3.0):
         try:

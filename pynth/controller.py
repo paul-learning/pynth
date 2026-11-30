@@ -14,61 +14,30 @@ from __future__ import annotations
 
 import copy
 import functools
-import threading
-from . import events
-from .params import RENAMED_CONTROLS as RENAMED
-from .storage import load_json, save_json
 import logging
+import threading
 import time
 from pathlib import Path
 
+from . import events
+from .buttons import ButtonPress
+from .ctrlconfig import (DEFAULT_CONFIG, N_KNOBS, N_PADS, TAKEOVER_MODES, TRANSPORT,  # noqa: F401
+                         TRANSPORT_LABELS, parse)
+from .ctrlconfig import matches as _matches
+from .storage import load_json, save_json
+
 log = logging.getLogger("pynth.controller")
 
-N_KNOBS = 8
-N_PADS = 4
 PICKUP_TOLERANCE = 3 / 127      # so nah am Wert gilt ein Knob als "abgeholt"
 LEARN_MIN_MOVE = 4              # Knob-Learn: erst nach so vielen Schritten Bewegung (Potis zittern um 1-2)
-TAKEOVER_MODES = ("jump", "pickup")
-RELEASE_WINDOW = 0.8            # Weiter-Taste: Loslassen so kurz nach dem Druecken = kein neuer Druck
-TRANSPORT = ("record", "stop", "play", "bar_add", "bar_remove")    # Looper-Tasten (Takt +/-: Vor/Zurueck)
 LEARN_TIMEOUT = 60.0            # Tasten-Learn (Pad/Weiter/Looper) verfaellt: sonst schluckt es spaeter eine Keyboard-Note
-TRANSPORT_LABELS = ("Record", "Stop", "Play", "Takt +", "Takt −")
-PC_CC_GAP = 0.3                 # CC 0 direkt nach Program Change ist Bank-Select des Presets, kein Pad
-
-DEFAULT_CONFIG = {
-    # Eingaenge: "cc:<kanal>:<nummer>", "note:<kanal>:<nummer>" oder "pc:<kanal>:<nummer>"
-    # (Program Change), Kanal 1-16, None = nicht eingerichtet
-    "knobs": [None] * N_KNOBS,
-    "pads": [None] * N_PADS,
-    "modwheel": {"input": "cc:*:1", "param": "lfo.depth"},     # * = jeder Kanal
-    # Weiter-Taste: jeder Druck schaltet zur naechsten Bank (1 -> 2 -> 3 -> 4 -> 1).
-    # Fuer Controller, deren Pads alle dasselbe senden (Graphite M25: Note 0 bzw. CC 0).
-    "next_bank": ["note:*:0", "cc:*:0"],
-    # Looper-Tasten Record, Stop, Play, Takt +, Takt - (anlernbar). MMC (Sysex) geht immer, ohne Anlernen.
-    "transport": [None] * len(TRANSPORT),
-    # "jump": Knob setzt sofort seinen Wert (voller Weg, kann nach Bankwechsel springen)
-    # "pickup": Soft-Takeover, Knob greift erst, wenn er den aktuellen Wert ueberstreicht
-    "takeover": "jump",
-    # Jede Bank startet leer und wird selbst belegt: Pad waehlen, "L" am Regler, Knob drehen.
-    "banks": [{"name": "", "params": [None] * N_KNOBS} for _ in range(N_PADS)],
-}
-
-
-
-def _matches(spec: str | None, kind: str, channel: int, number: int) -> bool:
-    if not spec:
-        return False
-    try:
-        k, ch, num = spec.split(":")
-    except ValueError:
-        return False
-    return k == kind and (ch == "*" or int(ch) == channel) and int(num) == number
 
 
 def _locked(fn):
     """Oeffentliche Methode unter dem Controller-Lock: MIDI-Threads (einer pro Port) und
     HTTP-Threads aendern Banken, Learn-Zustand und controller.json gleichzeitig (#63).
-    Reihenfolge der Locks: erst MidiManager, dann Controller, nie umgekehrt."""
+    Wird es gehalten, ruft der Controller nur on_learned/on_transport (die nehmen kein
+    Lock, das jemand anders vor diesem haelt; siehe midimap.py)."""
     @functools.wraps(fn)
     def wrapper(self, *a, **kw):
         with self._lock:
@@ -90,8 +59,7 @@ class Controller:
         self._last_set: list[object] = [None] * N_KNOBS       # Wert, den der Knob zuletzt gesetzt hat
         self._learn_seen: dict[str, int] = {}                # Learn: erster gesehener CC-Wert je Eingang
         self._wizard_done: set[str] = set()                  # in diesem Einrichten-Durchlauf schon gelernt
-        self._nb_state: dict[str, dict] = {}                 # Weiter-Taste: letzter Zustand je Eingang
-        self._last_pc = 0.0
+        self._press = ButtonPress()                          # Weiter-/Looper-Tasten: neuer Druck? (buttons.py)
         self._learn_t = 0.0
         self.on_learned = None                               # Callback(spec): z.B. alte Direkt-Belegung loeschen
         self.on_transport = None                             # Callback(eins aus TRANSPORT): Looper
@@ -100,31 +68,10 @@ class Controller:
     # ----------------------------- Datei -----------------------------
     def _load(self):
         data = load_json(self.file)
-        if not isinstance(data, dict):
-            return
-        n = sum(1 for b in data.get("banks") or [] if isinstance(b, dict) for p in b.get("params") or [] if p)
-        log.info("%s geladen: %d Knob-Belegungen in den Baenken", self.file.name, n)
-        cfg = self.config
-        for key, n in (("knobs", N_KNOBS), ("pads", N_PADS), ("transport", len(TRANSPORT))):
-            vals = list(data.get(key) or [])[:n]
-            cfg[key] = vals + [None] * (n - len(vals))
-        nb = data.get("next_bank")
-        if isinstance(nb, list):
-            cfg["next_bank"] = [x for x in nb if isinstance(x, str)]
-        if data.get("takeover") in TAKEOVER_MODES:
-            cfg["takeover"] = data["takeover"]
-        if isinstance(data.get("modwheel"), dict):
-            cfg["modwheel"].update(data["modwheel"])
-        banks = data.get("banks")
-        if isinstance(banks, list):
-            for i, b in enumerate(banks[:N_PADS]):
-                if not isinstance(b, dict):
-                    continue
-                ps = list(b.get("params") or [])[:N_KNOBS]
-                ps = [RENAMED.get(p, p) if isinstance(p, str) else p for p in ps]   # alte IDs
-                ps = [p if p in self.params.params else None for p in ps]
-                ps += [None] * (N_KNOBS - len(ps))
-                cfg["banks"][i] = {"name": str(b.get("name") or ""), "params": ps}
+        if isinstance(data, dict):
+            self.config = parse(data, self.params.params)
+            n = sum(1 for b in self.config["banks"] for p in b["params"] if p)
+            log.info("%s geladen: %d Knob-Belegungen in den Baenken", self.file.name, n)
 
     def _save(self):
         try:
@@ -349,41 +296,20 @@ class Controller:
 
     def _next_input(self, kind: str, channel: int, number: int, on: bool) -> bool:
         """Weiter-Taste. True = Eingang gehoert dazu (verbraucht, nicht spielen).
-
-        Jeder physische Druck zaehlt genau einmal, egal ob das Pad "momentary" (an beim
-        Druecken, aus beim Loslassen) oder "toggle" (abwechselnd an/aus pro Druck) sendet:
-        - "an" zaehlt immer.
-        - "aus" kurz nach "an" ist nur das Loslassen.
-        - Kommen zweimal hintereinander "an" oder "aus", sendet das Pad im Toggle-Modus
-          (mehrere Pads mit derselben Note) -> ab dann zaehlt jede Nachricht.
-        """
+        Jeder physische Druck zaehlt genau einmal (momentary und toggle, siehe buttons.py)."""
         spec = next((s for s in self.config["next_bank"] if _matches(s, kind, channel, number)), None)
         if spec is None:
             return False
-        if self._is_press(spec, kind, on):
+        if self._press.is_press(spec, kind, on):
             self.next_bank()
         return True
-
-    def _is_press(self, spec: str, kind: str, on: bool) -> bool:
-        """Zaehlt ein Tasten-Ereignis als neuer Druck? (momentary und toggle, siehe oben)"""
-        now = time.monotonic()
-        if kind == "cc" and now - self._last_pc < PC_CC_GAP:
-            return False                         # Bank-Select nach Preset-Wechsel am Controller
-        st = self._nb_state.setdefault(spec, {"on": None, "t": 0.0, "toggle": False})
-        prev_on, prev_t = st["on"], st["t"]
-        st["on"], st["t"] = on, now
-        if prev_on is not None and prev_on == on:
-            st["toggle"] = True
-        if prev_on is None:
-            return on                            # erstes "aus" (z.B. Loslassen direkt nach dem Anlernen)
-        return on or st["toggle"] or not (prev_on is True and now - prev_t < RELEASE_WINDOW)
 
     # ----------------------------- Looper-Tasten -----------------------------
     def _transport_input(self, kind: str, channel: int, number: int, on: bool) -> bool:
         """Record/Stop/Play. True = Eingang gehoert dazu (verbraucht)."""
         for i, s in enumerate(self.config["transport"]):
             if _matches(s, kind, channel, number):
-                if self._is_press(s, kind, on):
+                if self._press.is_press(s, kind, on):
                     self.transport(TRANSPORT[i])
                 return True
         return False
@@ -415,7 +341,7 @@ class Controller:
     def handle_program(self, channel: int, program: int) -> bool:
         """Program Change (manche Controller-Pads senden das). True = verarbeitet."""
         spec = f"pc:{channel}:{program}"
-        self._last_pc = time.monotonic()
+        self._press.program_change()
         if self._button_learning():
             self._learn_input(spec)
             return True
