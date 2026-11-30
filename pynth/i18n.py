@@ -2,17 +2,40 @@
 
 Schluessel sind die deutschen Texte, wie sie in `web/index.html`, in `tr('...')` in
 `web/js/*.js` und in den Texten vom Server (Regler, Gruppen, Looper, Meldungen) stehen.
-`{name}` ist ein Platzhalter: im JS `tr('{n} Takte', {n})`; Meldungen vom Server mit
-eingesetzten Werten (z.B. "Verbinde mit {ssid} ...") erkennt `tr` am Muster.
+`{name}` ist ein Platzhalter: im JS `tr('{n} Takte', {n})`. Meldungen vom Server mit
+eingesetzten Werten sind `Msg("Verbinde mit {ssid} ...", ssid=...)` (#107): im JSON
+{"text": Schluessel, "vars": {...}}, der Browser uebersetzt mit `tr(msg)`. Werte, die selbst
+uebersetzt werden sollen, sind wieder ein Msg. Der Browser muss so nie raten, was eingesetzt ist.
 Der Browser bekommt die Tabelle als `/js/texts.js` (web.py) und uebersetzt selbst;
 gespeicherte Werte bleiben sprachneutral (#75).
 
 Fehlt ein Text, bleibt er deutsch. tests/test_i18n.py prueft, dass alle Texte der UI hier
-stehen (oder in SAME, wenn sie auf Englisch gleich heissen).
+stehen (oder in SAME, wenn sie auf Englisch gleich heissen), auch jedes `Msg(...)` im Code.
 """
 from __future__ import annotations
 
 import json
+import re
+
+
+class Msg(dict):
+    """Meldung an die Web-UI: deutscher Text als Schluessel plus eingesetzte Werte.
+    JSON: {"text": "...", "vars": {...}}; str() = fertiger deutscher Text (Log, Tests)."""
+
+    def __init__(self, text: str, **vars):
+        super().__init__(text=text, vars=vars) if vars else super().__init__(text=text)
+
+    def __str__(self) -> str:
+        vars = self.get("vars", {})
+        return re.sub(r"\{(\w+)\}", lambda m: str(vars[m[1]]) if m[1] in vars else m[0], self["text"])
+
+    __repr__ = __str__
+
+
+def lines(*parts) -> Msg:
+    """Mehrzeilige Meldung aus Teilen (Msg oder roher Text, z.B. git-Ausgabe), jede Zeile fuer sich."""
+    parts = [p for p in parts if p]
+    return Msg("\n".join(f"{{l{i}}}" for i in range(len(parts))), **{f"l{i}": p for i, p in enumerate(parts)})
 
 LANGS = ("en", "de")
 DEFAULT_LANG = "en"         # Synth-Begriffe sind meist englisch; Umschalter DE/EN in der Kopfzeile
@@ -388,11 +411,14 @@ EN = {
         "Pi is restarting. The page reloads by itself as soon as Pynth runs again (about 1 minute).",
     "Nicht eingerichtet. Einmal am Pi ausführen: {cmd}": "Not set up. Run once on the Pi: {cmd}",
     "Läuft schon: {what}": "Already running: {what}",
+    "Ausschalten": "Power off",
+    "Neustart": "Restart",
     "Fehler {code}": "Error {code}",
     "Keine PIN gesetzt. Einmal am Pi ausführen: {cmd}": "No PIN set. Run once on the Pi: {cmd}",
     "Falsche PIN. Zu viele Fehlversuche, Update für {n} Minuten gesperrt":
         "Wrong PIN. Too many attempts, update locked for {n} minutes",
     "Falsche PIN": "Wrong PIN",
+    "Zu viele Fehlversuche, bitte {n} s warten": "Too many attempts, please wait {n} s",
     "Kein Git-Checkout gefunden": "No git checkout found",
     "Neustart nicht eingerichtet. Einmal am Pi ausführen: {cmd}": "Restart not set up. Run once on the Pi: {cmd}",
     "Fehler: {e}": "Error: {e}",
@@ -404,6 +430,20 @@ EN = {
     "Schon aktuell, kein Neustart nötig.": "Already up to date, no restart needed.",
     "{n} neue Änderung(en):": "{n} new change(s):",
     "Hinweis: {note}": "Note: {note}",
+    "Neustart fehlgeschlagen: {e}. Das Update ist geladen, wirkt aber erst nach einem Neustart.":
+        "Restart failed: {e}. The update is downloaded but only takes effect after a restart.",
+    "unbekannt: {what}": "unknown: {what}",
+    "Verbunden mit {ssid}": "Connected to {ssid}",
+    "Verbindung mit {ssid} fehlgeschlagen (falsches Passwort oder Netz nicht in Reichweite)":
+        "Connecting to {ssid} failed (wrong password or network out of range)",
+    "Hotspot laeuft": "Hotspot running",
+    "Kein bekanntes WLAN in Reichweite, Hotspot laeuft wieder": "No known Wi-Fi in range, hotspot is back on",
+    "WLAN-Liste aktualisiert": "Wi-Fi list updated",
+    "Hotspot-Passwort geaendert": "Hotspot password changed",
+    "WLAN ist gerade beschaeftigt, bitte nochmal": "Wi-Fi is busy right now, please try again",
+    "Dienst-Datei/sudo-Regel geändert: per SSH {cmd} ausführen.": "Service file/sudo rule changed: run {cmd} via SSH.",
+    "requirements.txt geändert: per SSH {cmd}": "requirements.txt changed: via SSH {cmd}",
+    "WLAN-Skript geändert: per SSH {cmd}": "Wi-Fi script changed: via SSH {cmd}",
     "Übersetze den C-Kern ...": "Compiling the C core ...",
     "Teste den neuen Stand ...": "Testing the new version ...",
     "Läuft: Stand {rev} vom {date}": "Running: version {rev} from {date}",

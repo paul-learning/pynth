@@ -33,7 +33,7 @@ POST /api/wifi/rescan                                     WLAN-Liste neu (im Hot
 GET  /api/wifi/hotspot                                    Hotspot-Name und -Passwort (#67)
 POST /api/wifi/hotspot/password  {"password": "..."}      Hotspot-Passwort aendern (Hotspot startet neu)
 GET  /api/diag        Diagnose: CPU, Audio-Last, Python-Verzoegerung, Temperatur (siehe diag.py)
-GET  /api/system      {"setup": true, "busy": null}       Ausschalten/Neustart eingerichtet?
+GET  /api/system      {"setup": true, "busy": null, ...}  Ausschalten/Neustart/Update eingerichtet? (system.py, update.py)
 POST /api/system/poweroff                                 Zustand sichern, Pi ausschalten
 POST /api/system/reboot                                   Zustand sichern, Pi neu starten
 POST /api/system/update {"pin": "1234"}                  git pull + Pynth neu starten (Fortschritt per SSE "update")
@@ -125,13 +125,13 @@ class App:
     """Was die HTTP-Handler brauchen. Gebaut und verdrahtet in app.py (build_web)."""
 
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
-                 wifi, system, diag, allow_hosts=()):
+                 wifi, system, updater, diag, allow_hosts=()):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
         self.web_dir = Path(web_dir)
         self.audio_info = audio_info
-        self.wifi, self.system, self.diag = wifi, system, diag
+        self.wifi, self.system, self.updater, self.diag = wifi, system, updater, diag
 
     def state(self) -> dict:
         return {
@@ -202,40 +202,33 @@ def make_handler(app: App):
         def do_GET(self):
             if not self._check_host():
                 return
-            if self.path in ("/", "/index.html"):
-                body = (app.web_dir / "index.html").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Cache-Control", "no-cache")      # nach Update immer die neue UI
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+            if self.path in ("/", "/index.html"):        # nach Update immer die neue UI
+                self._send((app.web_dir / "index.html").read_bytes(), "text/html; charset=utf-8", "no-cache")
             elif self.path == TEXTS_JS:
-                body = i18n.js_source().encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/javascript; charset=utf-8")
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send(i18n.js_source().encode(), "text/javascript; charset=utf-8", "no-cache")
             elif self.path in STATIC or self.path in UI_FILES:
                 try:
                     body = (app.web_dir / self.path.lstrip("/")).read_bytes()
                 except OSError:
                     return self._json({"error": "not found"}, 404)
-                ui_code = self.path in UI_FILES
-                self.send_response(200)
-                self.send_header("Content-Type", UI_FILES[self.path] if ui_code else STATIC[self.path])
-                self.send_header("Cache-Control", "no-cache" if ui_code else "max-age=86400")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                if self.path in UI_FILES:
+                    self._send(body, UI_FILES[self.path], "no-cache")
+                else:
+                    self._send(body, STATIC[self.path], "max-age=86400")
             elif self.path in GET:
                 self._json(GET[self.path](app))
             elif self.path == "/api/events":
                 self._sse()
             else:
                 self._json({"error": "not found"}, 404)
+
+        def _send(self, body: bytes, ctype: str, cache: str):
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def _sse(self):
             self.send_response(200)
@@ -274,7 +267,7 @@ def make_handler(app: App):
                 res = route(app, data)
                 return self._json(*res) if isinstance(res, tuple) else self._json(res)
             except KeyError as e:
-                return self._json({"error": f"unbekannt: {e}"}, 404)
+                return self._json({"error": i18n.Msg("unbekannt: {what}", what=str(e))}, 404)
             except ValueError as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
 
@@ -287,7 +280,7 @@ GET = {
     "/api/wifi": lambda a: a.wifi.status(),
     "/api/wifi/hotspot": lambda a: a.wifi.hotspot_info(),
     "/api/diag": lambda a: {**a.diag.snap, "text": a.diag.text()},
-    "/api/system": lambda a: a.system.status(),
+    "/api/system": lambda a: {**a.system.status(), **a.updater.status()},
 }
 
 
@@ -382,7 +375,7 @@ POST = {
     "/api/wifi/hotspot/password": lambda a, d: _busy(a.wifi.set_hotspot_psk(d.get("password"))),
     "/api/system/poweroff": lambda a, d: a.system.power("poweroff"),
     "/api/system/reboot": lambda a, d: a.system.power("reboot"),
-    "/api/system/update": lambda a, d: a.system.update(d.get("pin")),
+    "/api/system/update": lambda a, d: a.updater.update(d.get("pin")),
 }
 
 

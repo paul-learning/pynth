@@ -107,7 +107,7 @@ def test_midi_learn_on_bank_knob_goes_into_active_bank(tmp_path):
     midi._on_message(_CC(21, 10))
     assert c.config["banks"][2]["params"][0] == "lfo.rate"
     assert "1:21" not in midi.map.mapping and midi.map.learn_target is None
-    assert "Knob 1 in Bank 3" in midi.last_message
+    assert "Knob 1 in Bank 3" in str(midi.last_message)
 
 
 def test_midi_learn_on_other_cc_maps_directly(tmp_path):
@@ -117,4 +117,4 @@ def test_midi_learn_on_other_cc_maps_directly(tmp_path):
     midi._on_message(_CC(74, 127))
     assert midi.map.mapping == {"1:74": "lfo.rate"}
     assert ps.values["lfo.rate"] == ps.params["lfo.rate"].max     # Wert gilt sofort
-    assert "kein Bank-Knob" in midi.last_message
+    assert "kein Bank-Knob" in str(midi.last_message)

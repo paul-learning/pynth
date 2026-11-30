@@ -8,7 +8,7 @@ function setWifi(w) {
     : w.mode === 'connecting' ? tr('verbinde ...') : tr('nicht verbunden');
   $('#wifisum').textContent = sum;
   $('#wifistate').innerHTML = w.busy ? esc(tr(w.busy))
-    : !w.setup ? tr('WLAN-Setup ist noch nicht installiert: {cmd}', {cmd: '<code>sudo bash /home/pynth/pynth/deploy/install-wifi.sh</code>'})
+    : !w.setup ? tr('WLAN-Setup ist noch nicht installiert: {cmd}', {cmd: `<code>${esc(w.setup_cmd)}</code>`})
     : '';
   for (const b of ['#wifiscan', '#wifihs', '#wifigo', '#wifiknown', '#wifirescan']) $(b).disabled = !!w.busy || !w.setup;
   const hs = w.mode === 'hotspot';

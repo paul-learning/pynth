@@ -5,7 +5,6 @@
 function showSystem(d) {
   const o = $('#sysoverlay'); o.hidden = false; o.textContent = tr(d.msg);
 }
-const SETUP_CMD = '<code>sudo bash /home/pynth/pynth/deploy/install-system.sh</code>';
 function setSys(st) {
   const v = st.version || {};
   $('#sysver').textContent = !v.rev ? '' : tr('Läuft: Stand {rev} vom {date}', {rev: v.rev,
@@ -15,6 +14,7 @@ function setSys(st) {
   $('#sysnet').textContent = !(n.ips && n.ips.length) ? (n.host ? tr('Adresse: kein Netz') : '')
     : tr('Adresse: {list}', {list: n.ips.map(a => `${a.ip} (${KIND[a.kind] ? tr(KIND[a.kind]) : a.iface})`).join(', ')})
       + (n.host ? `, http://${n.host}.local` : '');
+  const SETUP_CMD = `<code>${esc(st.setup_cmd || '')}</code>`;   // echter Pfad vom Pi (#108)
   $('#sysstate').innerHTML = st.setup ? '' : tr('Noch nicht eingerichtet, einmal am Pi ausführen: {cmd}', {cmd: SETUP_CMD});
   $('#sysoff').disabled = $('#sysreboot').disabled = !st.setup || !!st.busy;
   const u = st.update_setup || {}, miss = [];
@@ -42,7 +42,7 @@ $('#updform').onsubmit = async e => {
   $('#updpin').value = '';
   if (!r.ok) { m.className = 'err'; m.textContent = tr(r.error); $('#updgo').disabled = false; }
 };
-const trLog = log => log.map(line => line.split('\n').map(tr).join('\n')).join('\n');   // Update-Meldungen vom Pi
+const trLog = log => log.map(l => typeof l === 'object' ? tr(l) : l.split('\n').map(tr).join('\n')).join('\n');   // Update-Meldungen vom Pi (Msg oder Git-Ausgabe)
 const loadSys = () => fetch('/api/system').then(r => r.json()).then(setSys).catch(() => {});
 let diagTimer = null;
 async function loadDiag() {

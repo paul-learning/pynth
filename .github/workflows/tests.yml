@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Shell-Skripte pruefen (laufen als root auf dem Pi)
+        run: shellcheck deploy/pynth-wifi deploy/*.sh
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"      # wie Raspberry Pi OS (Bookworm)

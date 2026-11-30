@@ -468,12 +468,14 @@ pynth/i18n.py     englische Texte der Web-UI (als /js/texts.js)
 pynth/storage.py  stromausfallsicheres Speichern (Temp-Datei, .bak, backups/)
 pynth/diag.py     Diagnose (Python-Verzögerung, Drosselung, Verbindungen)
 pynth/leds.py     Status-LED (startet / spielbereit / Fehler)
-pynth/system.py   Ausschalten / Neustart / Update, Stand und IP-Adressen (sudo-Regel: deploy/install-system.sh)
+pynth/system.py   Ausschalten / Neustart, IP-Adressen (sudo-Regel: deploy/install-system.sh)
+pynth/update.py   Update aus der Web-UI: PIN, git pull, Probelauf, Rückweg, laufender Stand
 pynth/wifi.py     WLAN-Status, Scan, Verbinden (für die Web-UI)
 deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richtet alles ein
 deploy/update_guard.py Rückweg nach kaputtem Update (läuft vor jedem Start)
 pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
 pynth/datadir.py  Ordner für Nutzerdaten (~/pynth-data), einmaliger Umzug aus dem Repo
+pynth/gitutil.py  git im Checkout aufrufen (Update, Presets wiederherstellen)
 tests/            pytest (siehe Tests)
 docs/reviews/     Wartbarkeits-Checks (Reports und Refactoring-Plan)
 web/index.html    Web-UI: Seite (Markup), app.css, js/*.js (klassische Skripte, ohne Build)

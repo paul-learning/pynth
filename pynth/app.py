@@ -33,6 +33,45 @@ ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("pynth")
 
 
+class AudioReport:
+    """Was der Audio-Callback zu melden hat, ohne im Audio-Thread zu loggen (#109).
+
+    Der Callback legt nur ab (Zaehler, letzte Exception, Ergebnis der Echtzeit-Prioritaet);
+    check() laeuft in einem normalen Thread (looper-report in run) und schreibt ins Log:
+    den ersten Fehler mit Traceback, danach hoechstens alle ERROR_LOG_GAP s eine Zusammenfassung."""
+
+    ERROR_LOG_GAP = 10.0
+
+    def __init__(self, rt_prio: int = 0, clock=time.monotonic):
+        self.rt_prio = rt_prio
+        self.rt: tuple | None = None        # (prio, Fehlertext oder None), einmal vom Audio-Thread
+        self.errors = 0                     # nur der Audio-Thread zaehlt hoch
+        self.last: BaseException | None = None
+        self.clock = clock
+        self._rt_logged = False
+        self._logged = 0
+        self._last_log = -float("inf")
+
+    def check(self):
+        if self.rt is not None and not self._rt_logged:
+            self._rt_logged = True
+            prio, err = self.rt
+            if err is None:
+                log.info("Audio-Thread laeuft mit Echtzeit-Prioritaet %d", prio)
+            else:
+                log.warning("Keine Echtzeit-Prioritaet fuer Audio (%s). Dienst-Datei neu kopieren, "
+                            "siehe README 'Latenz'", err)
+        n = self.errors
+        if n == self._logged or self.clock() - self._last_log < self.ERROR_LOG_GAP:
+            return
+        exc, new = self.last, n - self._logged
+        self._logged, self._last_log = n, self.clock()
+        if n == new:                        # erster Fehler: mit Traceback
+            log.error("Fehler im Audio-Callback (Block still)", exc_info=exc)
+        else:
+            log.error("Fehler im Audio-Callback: %d weitere Bloecke still, zuletzt %r", new, exc)
+
+
 @dataclass
 class App:
     args: object
@@ -46,6 +85,7 @@ class App:
     audio_info: dict = field(default_factory=dict)
     loop_file: LoopFile | None = None    # Looper-Schleife in loop.json (#95)
     looper_reporter: LooperReporter | None = None    # Looper-Meldungen an die Web-UI (#65)
+    audio_report: AudioReport = field(default_factory=AudioReport)   # Fehler im Audio-Callback (#109)
 
     @property
     def state_file(self) -> Path:
@@ -123,7 +163,8 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
               save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT):
     """Web-UI samt WLAN, System und Diagnose (auch fuer tests/test_web.py)."""
     from .diag import Diag
-    from .system import System
+    from .system import Busy, System
+    from .update import Updater
     from .web import App as WebApp
     from .wifi import Wifi
 
@@ -131,11 +172,13 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
         engine.panic()
         if save_state:
             save_state()
-    wifi = Wifi(on_change=lambda st: bus.publish(events.WIFI, st))
-    system = System(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent)
+    wifi = Wifi(on_change=lambda st: bus.publish(events.WIFI, st), repo=repo)
+    busy = Busy()                                       # Ausschalten und Update nie gleichzeitig
+    system = System(bus.publish, before_shutdown, repo, busy)
+    updater = Updater(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent, busy=busy)
     diag = Diag(engine, subscribers=bus.count)
-    return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, diag,
-                  allow_hosts=allow_hosts)
+    return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, updater,
+                  diag, allow_hosts=allow_hosts)
 
 
 # ------------------------------ Laufen -------------------------------------
@@ -145,15 +188,36 @@ def import_sounddevice():
     return sd
 
 
-def make_realtime(prio: int):
-    """Audio-Thread auf SCHED_FIFO setzen, damit Web/MIDI/WLAN ihn nicht ausbremsen.
-    Braucht LimitRTPRIO im systemd-Dienst oder die Gruppe audio mit rtprio."""
+def make_realtime(prio: int) -> str | None:
+    """Aufrufenden Thread (den Audio-Thread) auf SCHED_FIFO setzen, damit Web/MIDI/WLAN ihn nicht
+    ausbremsen. Braucht LimitRTPRIO im systemd-Dienst oder die Gruppe audio mit rtprio.
+    Loggt nicht selbst (Audio-Thread, #65): liefert None oder den Fehlertext."""
     try:
         os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(prio))   # 0 = dieser Thread
-        log.info("Audio-Thread laeuft mit Echtzeit-Prioritaet %d", prio)
+        return None
     except (PermissionError, OSError, AttributeError) as e:
-        log.warning("Keine Echtzeit-Prioritaet fuer Audio (%s). Dienst-Datei neu kopieren, "
-                    "siehe README 'Latenz'", e)
+        return str(e)
+
+
+def make_callback(engine, channels: int, report: AudioReport):
+    """Der sounddevice-Callback (Audio-Thread): rendern, bei Fehler Stille. Kein Log, kein Lock."""
+    rt_pending = [report.rt_prio > 0]
+
+    def callback(outdata, frames, time_info, status):
+        if rt_pending[0]:                  # einmalig im Audio-Thread selbst
+            rt_pending[0] = False
+            report.rt = (report.rt_prio, make_realtime(report.rt_prio))
+        if status.output_underflow:
+            engine.stats["underruns"] += 1
+        try:
+            block = engine.render(frames)
+        except Exception as e:             # noqa: BLE001 - jeder Fehler: Stille statt Abbruch
+            report.last = e
+            report.errors += 1
+            outdata.fill(0)
+            return
+        outdata[:] = block[:, None] if channels > 1 else block.reshape(-1, 1)
+    return callback
 
 
 def start_audio(app: App, log_startup):
@@ -169,21 +233,8 @@ def start_audio(app: App, log_startup):
 
     sd = import_sounddevice()
     ch = args.channels
-    rt_pending = [args.rt_prio > 0]
-
-    def callback(outdata, frames, time_info, status):
-        if rt_pending[0]:                  # einmalig im Audio-Thread selbst
-            rt_pending[0] = False
-            make_realtime(args.rt_prio)
-        if status.output_underflow:
-            engine.stats["underruns"] += 1
-        try:
-            block = engine.render(frames)
-        except Exception:
-            log.exception("Fehler im Audio-Callback")
-            outdata.fill(0)
-            return
-        outdata[:] = block[:, None] if ch > 1 else block.reshape(-1, 1)
+    app.audio_report.rt_prio = args.rt_prio
+    callback = make_callback(engine, ch, app.audio_report)
 
     device = int(args.device) if args.device and args.device.isdigit() else args.device
     try:
@@ -225,17 +276,18 @@ def run(app: App, led, log_startup):
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()
-    web.system.started()                               # Update bestaetigen bzw. Rueckweg melden (#62)
+    web.updater.started()                              # Update bestaetigen bzw. Rueckweg melden (#62)
     notify_ready()                                     # systemd: gestartet (Type=notify, sonst Rueckweg)
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
 
-    def report_looper():                               # sendet, was der Audio-Thread nur ablegt (#65)
+    def report():                                      # meldet, was der Audio-Thread nur ablegt (#65)
         while not stop.wait(REPORT_INTERVAL):
             app.looper_reporter.check()
-    threading.Thread(target=report_looper, name="looper-report", daemon=True).start()
+            app.audio_report.check()
+    threading.Thread(target=report, name="looper-report", daemon=True).start()
     while not stop.wait(5.0):                          # alle 5 s Zustand sichern, falls geaendert
         if params.dirty:
             params.dirty = False
