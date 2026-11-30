@@ -33,7 +33,7 @@ POST /api/wifi/rescan                                     WLAN-Liste neu (im Hot
 GET  /api/wifi/hotspot                                    Hotspot-Name und -Passwort (#67)
 POST /api/wifi/hotspot/password  {"password": "..."}      Hotspot-Passwort aendern (Hotspot startet neu)
 GET  /api/diag        Diagnose: CPU, Audio-Last, Python-Verzoegerung, Temperatur (siehe diag.py)
-GET  /api/system      {"setup": true, "busy": null}       Ausschalten/Neustart eingerichtet?
+GET  /api/system      {"setup": true, "busy": null, ...}  Ausschalten/Neustart/Update eingerichtet? (system.py, update.py)
 POST /api/system/poweroff                                 Zustand sichern, Pi ausschalten
 POST /api/system/reboot                                   Zustand sichern, Pi neu starten
 POST /api/system/update {"pin": "1234"}                  git pull + Pynth neu starten (Fortschritt per SSE "update")
@@ -125,13 +125,13 @@ class App:
     """Was die HTTP-Handler brauchen. Gebaut und verdrahtet in app.py (build_web)."""
 
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
-                 wifi, system, diag, allow_hosts=()):
+                 wifi, system, updater, diag, allow_hosts=()):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
         self.web_dir = Path(web_dir)
         self.audio_info = audio_info
-        self.wifi, self.system, self.diag = wifi, system, diag
+        self.wifi, self.system, self.updater, self.diag = wifi, system, updater, diag
 
     def state(self) -> dict:
         return {
@@ -287,7 +287,7 @@ GET = {
     "/api/wifi": lambda a: a.wifi.status(),
     "/api/wifi/hotspot": lambda a: a.wifi.hotspot_info(),
     "/api/diag": lambda a: {**a.diag.snap, "text": a.diag.text()},
-    "/api/system": lambda a: a.system.status(),
+    "/api/system": lambda a: {**a.system.status(), **a.updater.status()},
 }
 
 
@@ -382,7 +382,7 @@ POST = {
     "/api/wifi/hotspot/password": lambda a, d: _busy(a.wifi.set_hotspot_psk(d.get("password"))),
     "/api/system/poweroff": lambda a, d: a.system.power("poweroff"),
     "/api/system/reboot": lambda a, d: a.system.power("reboot"),
-    "/api/system/update": lambda a, d: a.system.update(d.get("pin")),
+    "/api/system/update": lambda a, d: a.updater.update(d.get("pin")),
 }
 
 

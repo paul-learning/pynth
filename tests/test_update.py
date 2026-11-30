@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from pynth import system
+from pynth import system, update
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("update_guard", ROOT / "deploy" / "update_guard.py")
@@ -54,30 +54,31 @@ def test_guard_rolls_back_after_two_failed_starts(repos):
     git(pi, "pull", "-q", "--ff-only", "origin", "main")
     new = git(pi, "rev-parse", "HEAD")
     assert guard_mod.guard(pi, data) == "none"
-    (data / system.PENDING).write_text(json.dumps({"old": old, "new": new, "tries": 0}))
+    (data / update.PENDING).write_text(json.dumps({"old": old, "new": new, "tries": 0}))
     assert guard_mod.guard(pi, data) == "try"            # 1. Start im neuen Stand
     assert guard_mod.guard(pi, data) == "try"            # 2. Start (z.B. nach Absturz)
     assert git(pi, "rev-parse", "HEAD") == new
     assert guard_mod.guard(pi, data) == "rollback"       # nie bereit geworden: zurueck
     assert git(pi, "rev-parse", "HEAD") == old
-    assert not (data / system.PENDING).exists()
+    assert not (data / update.PENDING).exists()
     assert guard_mod.guard(pi, data) == "none"           # nie im Kreis
-    res = json.loads((data / system.RESULT).read_text())
+    res = json.loads((data / update.RESULT).read_text())
     assert (res["old"], res["new"], res["error"]) == (old, new, "")
 
 
 def test_guard_ignores_broken_pending_file(repos):
     pi, data = repos
-    (data / system.PENDING).write_text("{kaputt")
+    (data / update.PENDING).write_text("{kaputt")
     assert guard_mod.guard(pi, data) == "none"
-    assert not (data / system.PENDING).exists()
+    assert not (data / update.PENDING).exists()
 
 
 def make_system(pi, data, monkeypatch, smoke_error=""):
     calls, said = [], []
     monkeypatch.setattr(system, "_sudo", lambda args, timeout=10: calls.append(args)
                         or subprocess.CompletedProcess(args, 0, "", ""))
-    sysm = system.System(lambda ev, d: said.append(d), repo=pi, pin_file=data / "pin.json")
+    monkeypatch.setattr(system, "_allowed", {})          # sudo -l merkt sich "ja" pro Prozess
+    sysm = update.Updater(lambda ev, d: said.append(d), repo=pi, pin_file=data / "pin.json")
     monkeypatch.setattr(sysm, "_smoke_test", lambda: smoke_error)
     monkeypatch.setattr(sysm, "_precompile", lambda: None)
     return sysm, calls, said
@@ -89,7 +90,7 @@ def test_failed_smoke_test_resets_without_restart(repos, monkeypatch):
     sysm, calls, said = make_system(pi, data, monkeypatch, smoke_error="ImportError: kaputt")
     sysm._do_update()
     assert git(pi, "rev-parse", "HEAD") == old
-    assert calls == [] and not (data / system.PENDING).exists()
+    assert calls == [] and not (data / update.PENDING).exists()
     assert said[-1]["state"] == "error" and "ImportError: kaputt" in said[-1]["msg"]
 
 
@@ -100,21 +101,21 @@ def test_good_update_restarts_and_is_confirmed_when_ready(repos, monkeypatch):
     sysm._do_update()
     new = git(pi, "rev-parse", "HEAD")
     assert new != old and calls == [system.RESTART]
-    assert json.loads((data / system.PENDING).read_text()) == {"old": old, "new": new, "tries": 0}
+    assert json.loads((data / update.PENDING).read_text()) == {"old": old, "new": new, "tries": 0}
     after, _, _ = make_system(pi, data, monkeypatch)    # neuer Prozess nach dem Neustart
     after.started()
-    assert not (data / system.PENDING).exists()
+    assert not (data / update.PENDING).exists()
     assert after.status()["update_state"] == "done"
 
 
 def test_rollback_is_reported_after_start(repos, monkeypatch):
     pi, data = repos
-    (data / system.RESULT).write_text(json.dumps({"old": "a" * 40, "new": "b" * 40, "error": ""}))
+    (data / update.RESULT).write_text(json.dumps({"old": "a" * 40, "new": "b" * 40, "error": ""}))
     sysm, _, _ = make_system(pi, data, monkeypatch)
     sysm.started()
     st = sysm.status()
     assert st["update_state"] == "error" and "aaaaaaaa" in st["update_log"][0]
-    assert not (data / system.RESULT).exists()
+    assert not (data / update.RESULT).exists()
 
 
 def test_smoke_test_runs_new_code(tmp_path):
@@ -123,7 +124,7 @@ def test_smoke_test_runs_new_code(tmp_path):
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
     (pkg / "__main__.py").write_text("raise SystemExit('kaputt im neuen Stand')\n")
-    sysm = system.System(lambda *a: None, repo=tmp_path, data=tmp_path)
+    sysm = update.Updater(lambda *a: None, repo=tmp_path, data=tmp_path)
     assert "kaputt im neuen Stand" in sysm._smoke_test()
     (pkg / "__main__.py").write_text(
         "import sys\nfrom pathlib import Path\nPath(sys.argv[sys.argv.index('--render') + 1]).write_bytes(b'x')\n")
@@ -142,7 +143,7 @@ def test_notify_ready(tmp_path, monkeypatch):
 
 
 def test_guard_constants_match():
-    assert (guard_mod.PENDING, guard_mod.RESULT) == (system.PENDING, system.RESULT)
+    assert (guard_mod.PENDING, guard_mod.RESULT) == (update.PENDING, update.RESULT)
 
 
 def test_version_shows_commit_date_and_pr(repos, monkeypatch):
@@ -153,15 +154,15 @@ def test_version_shows_commit_date_and_pr(repos, monkeypatch):
     assert v["rev"] == git(pi, "rev-parse", "--short", "HEAD") and v["pr"] == 93
     assert v["date"].startswith("20") and v["rolled_back"] is False
     commit(pi, "Kleiner Fix (#7)")
-    assert system.System(lambda *a: None, repo=pi).version()["pr"] == 7
+    assert update.Updater(lambda *a: None, repo=pi).version()["pr"] == 7
     commit(pi, "ohne Nummer")
-    assert system.System(lambda *a: None, repo=pi).version()["pr"] is None
-    assert system.System(lambda *a: None, repo=data).version() == {}     # kein Git-Checkout
+    assert update.Updater(lambda *a: None, repo=pi).version()["pr"] is None
+    assert update.Updater(lambda *a: None, repo=data).version() == {}     # kein Git-Checkout
 
 
 def test_version_marks_rollback(repos, monkeypatch):
     pi, data = repos
-    (data / system.RESULT).write_text(json.dumps({"old": "a" * 40, "new": "b" * 40, "error": ""}))
+    (data / update.RESULT).write_text(json.dumps({"old": "a" * 40, "new": "b" * 40, "error": ""}))
     sysm, _, _ = make_system(pi, data, monkeypatch)
     sysm.started()
     assert sysm.status()["version"]["rolled_back"] is True
@@ -181,3 +182,22 @@ def test_addresses_for_system_card():
         {"iface": "docker0", "ip": "172.17.0.1", "kind": "other"}]
     net = system.addresses()                    # echter Aufruf: darf nie werfen
     assert set(net) == {"host", "ips"} and isinstance(net["ips"], list)
+
+
+def test_setup_commands_use_real_checkout(tmp_path):
+    """#108: Hinweise in der UI nennen den echten Pfad des Checkouts, nicht /home/pynth fest."""
+    st = system.System(lambda *a: None, repo=tmp_path).status()
+    assert st["setup_cmd"] == f"sudo bash {tmp_path}/deploy/install-system.sh"
+    from pynth.wifi import Wifi
+    assert Wifi(repo=tmp_path).status()["setup_cmd"] == f"sudo bash {tmp_path}/deploy/install-wifi.sh"
+    code = [*(ROOT / "pynth").glob("*.py"), *(ROOT / "web" / "js").glob("*.js")]
+    hard = [f.name for f in code if "sudo bash /home/pynth" in f.read_text()]
+    assert not hard, hard
+
+
+def test_power_and_update_share_busy(repos, monkeypatch):
+    pi, data = repos
+    upd, _, _ = make_system(pi, data, monkeypatch)
+    sysm = system.System(lambda *a: None, busy=upd.busy)
+    assert upd.busy.take("update") is None
+    assert sysm.power("reboot") == {"ok": False, "error": "Läuft schon: update"}

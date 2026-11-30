@@ -163,7 +163,8 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
               save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT):
     """Web-UI samt WLAN, System und Diagnose (auch fuer tests/test_web.py)."""
     from .diag import Diag
-    from .system import System
+    from .system import Busy, System
+    from .update import Updater
     from .web import App as WebApp
     from .wifi import Wifi
 
@@ -171,11 +172,13 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
         engine.panic()
         if save_state:
             save_state()
-    wifi = Wifi(on_change=lambda st: bus.publish(events.WIFI, st))
-    system = System(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent)
+    wifi = Wifi(on_change=lambda st: bus.publish(events.WIFI, st), repo=repo)
+    busy = Busy()                                       # Ausschalten und Update nie gleichzeitig
+    system = System(bus.publish, before_shutdown, repo, busy)
+    updater = Updater(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent, busy=busy)
     diag = Diag(engine, subscribers=bus.count)
-    return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, diag,
-                  allow_hosts=allow_hosts)
+    return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, updater,
+                  diag, allow_hosts=allow_hosts)
 
 
 # ------------------------------ Laufen -------------------------------------
@@ -273,7 +276,7 @@ def run(app: App, led, log_startup):
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()
-    web.system.started()                               # Update bestaetigen bzw. Rueckweg melden (#62)
+    web.updater.started()                              # Update bestaetigen bzw. Rueckweg melden (#62)
     notify_ready()                                     # systemd: gestartet (Type=notify, sonst Rueckweg)
 
     stop = threading.Event()

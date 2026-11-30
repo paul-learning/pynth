@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import threading
 
+from .system import install_cmd
+
 log = logging.getLogger("pynth.wifi")
 
 HELPER = "/usr/local/sbin/pynth-wifi"
@@ -56,8 +58,9 @@ def split_terse(line: str) -> list[str]:
 
 
 class Wifi:
-    def __init__(self, on_change=None):
+    def __init__(self, on_change=None, repo=None):
         self.on_change = on_change or (lambda status: None)
+        self.setup_cmd = install_cmd(repo, "install-wifi.sh")     # Hinweis in der UI, falls nicht eingerichtet
         self.busy = None          # z.B. "Verbinde mit X ..."
         self.last = None          # {"ok": bool, "msg": str}
         self._lock = threading.Lock()
@@ -69,7 +72,7 @@ class Wifi:
         return self._run(["sudo", "-n", HELPER, cmd], stdin, timeout)
 
     def status(self) -> dict:
-        st = {"available": False, "setup": False, "mode": "offline", "connection": None,
+        st = {"available": False, "setup": False, "setup_cmd": self.setup_cmd, "mode": "offline", "connection": None,
               "ip": None, "busy": self.busy, "last": self.last}
         if not shutil.which("nmcli"):
             return st

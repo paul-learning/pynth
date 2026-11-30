@@ -166,7 +166,7 @@ def main():
     if args.midi_monitor:
         return midi_monitor()
     if args.set_pin:
-        from .system import set_pin
+        from .update import set_pin
         sys.exit(set_pin(prepare(args.data or default_dir(), ROOT) / "pin.json"))
 
     if args.render:
