@@ -2,7 +2,7 @@
 import numpy as np
 
 from pynth.params import ParamStore
-from pynth.voices import MAX_VOICES, Voices
+from pynth.voices import ATK_RC, EXP_K, MAX_VOICES, Voices, _env_at
 
 
 def make():
@@ -95,3 +95,15 @@ def test_switch_poly_to_mono_with_held_chord_releases_everything():
     for n in (65, 67, 60, 62):
         vs.note_off(n, p)
     assert not [v for v in vs.active() if not v.released]
+
+
+def test_scalar_envelope_matches_block_formula():
+    """#65: level() rechnet skalar; gleiche Kurve wie vorher mit numpy (Attack, RC-Kurve, Decay)."""
+    a, d, s, start = 400.0, 3000.0, 0.4, 0.2
+    t = np.arange(0.0, 6000.0, 37.0)
+    for curve in (0.0, 0.5, 1.0):
+        x = np.minimum(t / a, 1.0)
+        x = x + curve * ((1.0 - np.exp(-ATK_RC * x)) / (1.0 - np.exp(-ATK_RC)) - x)
+        want = np.where(t < a, start + (1.0 - start) * x, s + (1.0 - s) * np.exp(-EXP_K * (t - a) / d))
+        got = [_env_at(float(ti), start, a, d, s, curve) for ti in t]
+        np.testing.assert_allclose(got, want, rtol=1e-12)

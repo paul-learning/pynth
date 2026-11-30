@@ -5,7 +5,7 @@ eine Note am Schleifenanfang ein Sample frueher, am Ende des vorigen Blocks, kom
 """
 import pytest
 
-from pynth.looper import Looper
+from pynth.looper import Looper, LooperReporter
 
 SR, BPM, BEAT = 1000, 120.0, 500
 BAR = 4 * BEAT
@@ -173,3 +173,22 @@ def test_pedal_holds_note_until_release():
     t_on = next(t for t, k, n in rig.out if k == "on")
     t_off = next(t for t, k, n in rig.out if k == "off")
     assert t_off - t_on == pytest.approx(2 * BEAT, abs=rig.block)
+
+
+def test_reporter_sends_last_state_with_fresh_position():
+    """#65: Der Looper legt Meldungen nur ab; der Reporter schickt pro Abfrage den letzten
+    Stand, mit der Position zum Sendezeitpunkt (nicht der vom Wechsel)."""
+    rig = Rig(bars=1)
+    sent = []
+    rep = LooperReporter(rig.lp, sent.append)
+    assert not rep.check()
+    rig.cmd("record")
+    rig.cmd("record")                               # abbrechen
+    rig.cmd("play")                                 # drei Wechsel vor der naechsten Abfrage
+    rig.run(300)
+    assert rep.check()
+    assert [i["state"] for i in sent] == ["playing"]
+    assert sent[0]["pos"] == pytest.approx(300 / BEAT)
+    assert not rep.check()
+    rig.run(BAR)                                    # Schleifenanfang: neu abgleichen
+    assert rep.check() and len(sent) == 2

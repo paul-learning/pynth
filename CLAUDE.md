@@ -6,7 +6,7 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 `params.py` ist die einzige Quelle fuer Regler (ID, Bereich, Kurve). Audio: `engine.py` (Audio-Thread, nur Ablauf pro Block) -> `voices.py` (Stimmen), `fx.py` (Effekte), `looper.py`, `dsp.py`, `fast.py` + `_kernel.c` (per ctypes). Eingang: `midi.py` (rtmidi-Threads) -> `controller.py`. UI und System: `web.py` (HTTP-Threads, SSE; liefert `web/index.html`, `web/app.css`, `web/js/*.js`), `events.py` (Event-Bus, alle Event-Namen), `i18n.py` (englische Texte, als `/js/texts.js`), `wifi.py`, `system.py` (sudo). Daten: `storage.py` (atomar), `presets.py`. Verdrahtung, Start und Hauptschleife: `app.py`; `__main__.py` ist nur Kommandozeile.
 
 ## Regeln
-- Audio-Thread: keine Locks, kein I/O, keine Logs, keine Broadcasts (Ziel, siehe ARCH-R1-6).
+- Audio-Thread: keine Locks, kein I/O, keine Logs, keine Broadcasts (#65). Melden heisst: Zustand ablegen, ein normaler Thread sendet (Beispiel `LooperReporter`).
 - Zustand, den MIDI- und HTTP-Threads teilen, braucht ein Lock (siehe Threads).
 - Dateien nur ueber `storage.save_json` schreiben.
 - Neue oder umbenannte Parameter: `params.py` (+ `RENAMED`/`DROPPED`).
@@ -23,6 +23,7 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 - rtmidi, ein Thread pro Port: `MidiManager._on_message` -> `Controller`. `midi-scan`: Ports alle 3 s.
 - HTTP, ein Thread pro Anfrage (`web.py`), SSE-Verbindungen bleiben offen.
 - Hauptschleife (`app.run`): `state.json` alle 5 s. Dazu `diag`, WLAN und Update im Hintergrund.
+- `looper-report` (`app.run`): alle 20 ms `LooperReporter.check()`, sendet Looper-Wechsel an die Web-UI.
 - Locks: `MidiManager._lock` und `Controller._lock` (RLock, immer erst MIDI, dann Controller), `EventBus._lock`. `info()` liefert Kopien, weil das JSON spaeter in einem anderen Thread entsteht.
 
 ## Vor jedem PR: kurzer Selbst-Check

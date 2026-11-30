@@ -23,6 +23,7 @@ from . import events
 from .datadir import default_dir, prepare
 from .engine import Engine
 from .events import EventBus
+from .looper import REPORT_INTERVAL, LooperReporter
 from .loopfile import LoopFile
 from .params import ParamStore
 from .presets import PresetStore, flatten, nest
@@ -44,6 +45,7 @@ class App:
     midi: object = None              # MidiManager oder None (--no-midi)
     audio_info: dict = field(default_factory=dict)
     loop_file: LoopFile | None = None    # Looper-Schleife in loop.json (#95)
+    looper_reporter: LooperReporter | None = None    # Looper-Meldungen an die Web-UI (#65)
 
     @property
     def state_file(self) -> Path:
@@ -95,7 +97,7 @@ def build(args) -> App:
     bus = EventBus()
     data, presets, params = load_params(args, bus)
     engine = Engine(params, args.samplerate)
-    engine.looper.notify = lambda info: bus.publish(events.LOOPER, info)
+    reporter = LooperReporter(engine.looper, lambda info: bus.publish(events.LOOPER, info))
     loop_file = LoopFile(data / "loop.json", engine.looper)
     loop_file.load(params.values["looper.bars"])        # gestoppt, kein Auto-Play
 
@@ -110,7 +112,8 @@ def build(args) -> App:
 
     audio_info = {"samplerate": args.samplerate, "blocksize": args.blocksize,
                   "latency_ms": round(args.blocksize / args.samplerate * 1000), "audio": "aus"}
-    return App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file)
+    return App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file,
+               reporter)
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
@@ -225,6 +228,11 @@ def run(app: App, led, log_startup):
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
+
+    def report_looper():                               # sendet, was der Audio-Thread nur ablegt (#65)
+        while not stop.wait(REPORT_INTERVAL):
+            app.looper_reporter.check()
+    threading.Thread(target=report_looper, name="looper-report", daemon=True).start()
     while not stop.wait(5.0):                          # alle 5 s Zustand sichern, falls geaendert
         if params.dirty:
             params.dirty = False

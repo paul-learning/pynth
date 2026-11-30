@@ -73,7 +73,7 @@ class Engine:
         self.warmth = fx.Warmth(samplerate)
         self.pink_zi = np.zeros(3)
         self._ramp_cache: dict[int, np.ndarray] = {}
-        self.looper = Looper(samplerate)       # looper.notify setzt app.py
+        self.looper = Looper(samplerate)       # Meldungen an die Web-UI: LooperReporter (app.py)
         self.metronome = fx.Metronome(samplerate)
         self.arp = Arp(samplerate, seed)
         self.stats = {"load": 0.0, "voices": 0, "peak": 0.0, "blocks": 0, "underruns": 0,

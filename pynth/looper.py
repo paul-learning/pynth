@@ -30,8 +30,10 @@ Anschlag rueckt aufs Raster, das Loslassen um denselben Betrag (die Notenlaenge 
 Regler drehen wirkt sofort auf alles, "aus" bringt das Original-Timing zurueck.
 
 Alles hier laeuft im Audio-Thread (Engine.render), Befehle kommen ueber die
-Event-Queue der Engine. Gespeichert wird woanders (loopfile.py, Haupt-Thread): der Looper
-zaehlt nur `rev` hoch, wenn sich die Schleife aendert, und `saved()` liefert eine Kopie.
+Event-Queue der Engine. Der Looper sendet selbst nichts (keine Locks im Audio-Thread, #65):
+bei Zustandswechsel und Schleifenanfang legt er nur einen Schnappschuss ab (`report`), den
+`LooperReporter` in einem normalen Thread an die Web-UI schickt. Gespeichert wird woanders
+(loopfile.py, Haupt-Thread): der Looper zaehlt nur `rev` hoch, wenn sich die Schleife aendert, und `saved()` liefert eine Kopie.
 """
 from __future__ import annotations
 
@@ -55,14 +57,15 @@ BEATS_PER_BAR = 4
 MAX_BARS = 32
 COUNT_IN_EARLY = 0.25     # Schlaege: so knapp vor der Eins gespielt zaehlt als "auf der Eins"
 QUANT_GRID = {"off": 0.0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25}
+REPORT_INTERVAL = 0.02    # s: so spaet kommt ein Looper-Wechsel hoechstens im Browser an (LooperReporter)
 
 STATES = ("empty", "countin", "recording", "stopped", "playing", "overdub")
 
 
 class Looper:
-    def __init__(self, samplerate: int, notify=None):
+    def __init__(self, samplerate: int):
         self.sr = samplerate
-        self.notify = notify            # Callback(info) bei Zustandswechsel und Schleifenanfang (Web-UI)
+        self.report: tuple = (0, None)  # (Zaehler, info) bei Zustandswechsel und Schleifenanfang (Web-UI)
         self.events: list[tuple] = []   # Original: (t, seq, kind, note, vel, nid), t in Schlaegen
         self._play: list[tuple] = []    # gespielt: events quantisiert, sortiert (nid = seq des Anschlags)
         self.pending: list[tuple] = []  # Overdub-Noten, kommen beim naechsten Durchlauf dazu
@@ -118,12 +121,10 @@ class Looper:
         self.rev = 0
 
     def _set(self, state: str):
+        """Zustand setzen und fuer die Web-UI melden. Nur ein Tupel zuweisen (atomar):
+        der Audio-Thread nimmt kein Lock und sendet nichts (#65)."""
         self.state = state
-        if self.notify:
-            try:
-                self.notify(self.info())
-            except Exception:
-                pass
+        self.report = (self.report[0] + 1, self.info())
 
     def _idle(self):
         self.pos = 0.0
@@ -397,3 +398,27 @@ class Looper:
                 out.append((sample, "off", note, 0))
                 self._sounding.discard(note)
         self._set(self.state)                       # Web-UI: Position neu abgleichen
+
+
+class LooperReporter:
+    """Schickt Looper-Meldungen aus einem normalen Thread (app.py, alle REPORT_INTERVAL s).
+    Mehrere Wechsel zwischen zwei Abfragen ergeben eine Meldung mit dem letzten Stand; die
+    Position wird beim Senden aufgefrischt, damit die Web-UI ab dem Empfang weiterzaehlt."""
+
+    def __init__(self, looper: Looper, send):
+        self.looper = looper
+        self.send = send                # send(info)
+        self.seen = looper.report[0]
+
+    def check(self) -> bool:
+        n, info = self.looper.report
+        if n == self.seen:
+            return False
+        self.seen = n
+        lp = self.looper
+        pos = lp.pos
+        if lp.state == info["state"] and lp.report[0] == n:     # seitdem nichts gewechselt
+            info = {**info, "pos": round(pos, 4)}
+        self.send(info)
+        return True
+
