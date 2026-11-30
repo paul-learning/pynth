@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
 
+from .i18n import Msg
 from .system import install_cmd
 
 log = logging.getLogger("pynth.wifi")
@@ -37,6 +39,23 @@ def check_psk(pw) -> str:
     if not all(" " <= c <= "~" for c in pw):
         raise ValueError(MSG_PSK_CHARS)
     return pw
+
+
+# Ausgaben des root-Skripts (deploy/pynth-wifi) -> Meldung fuer die Web-UI (#107)
+HELPER_PATTERNS = (
+    (re.compile(r"^Verbunden mit (.+)$"), "Verbunden mit {ssid}"),
+    (re.compile(r"^Verbindung mit (.+) fehlgeschlagen \(falsches Passwort oder Netz nicht in Reichweite\)$"),
+     "Verbindung mit {ssid} fehlgeschlagen (falsches Passwort oder Netz nicht in Reichweite)"),
+)
+
+
+def helper_msg(line: str):
+    """Letzte Zeile des Skripts als Msg; feste Texte bleiben Text (tr kennt sie direkt)."""
+    for rx, text in HELPER_PATTERNS:
+        m = rx.match(line)
+        if m:
+            return Msg(text, ssid=m[1])
+    return line
 
 
 def split_terse(line: str) -> list[str]:
@@ -103,7 +122,7 @@ class Wifi:
         try:
             r = self._helper("scan", timeout=40)
         except (OSError, subprocess.SubprocessError) as e:
-            return {"ok": False, "error": f"Scan fehlgeschlagen: {e}"}
+            return {"ok": False, "error": Msg("Scan fehlgeschlagen: {e}", e=str(e))}
         if r.returncode != 0:
             return {"ok": False, "error": (r.stderr or r.stdout).strip()[-300:]
                     or "WLAN-Setup nicht installiert (deploy/install-wifi.sh)"}
@@ -139,7 +158,7 @@ class Wifi:
             try:
                 r = self._helper(cmd, stdin)
                 msg = (r.stdout.strip().splitlines() or [r.stderr.strip() or "fertig"])[-1]
-                self.last = {"ok": r.returncode == 0, "msg": msg}
+                self.last = {"ok": r.returncode == 0, "msg": helper_msg(msg)}
             except (OSError, subprocess.SubprocessError) as e:
                 self.last = {"ok": False, "msg": str(e)}
             log.info("WLAN: %s", self.last["msg"])
@@ -152,7 +171,7 @@ class Wifi:
         ssid, password = str(ssid), str(password or "")
         if not ssid or "\n" in ssid or "\n" in password:
             raise ValueError("ungueltige Eingabe")
-        return self._background(f"Verbinde mit {ssid} ...", "connect", f"{ssid}\n{password}\n")
+        return self._background(Msg("Verbinde mit {ssid} ...", ssid=ssid), "connect", f"{ssid}\n{password}\n")
 
     def hotspot(self) -> bool:
         return self._background("Starte Hotspot ...", "hotspot")

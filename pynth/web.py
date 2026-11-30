@@ -274,7 +274,7 @@ def make_handler(app: App):
                 res = route(app, data)
                 return self._json(*res) if isinstance(res, tuple) else self._json(res)
             except KeyError as e:
-                return self._json({"error": f"unbekannt: {e}"}, 404)
+                return self._json({"error": i18n.Msg("unbekannt: {what}", what=str(e))}, 404)
             except ValueError as e:
                 return self._json({"ok": False, "error": str(e)}, 400)
 

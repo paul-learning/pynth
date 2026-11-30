@@ -20,33 +20,20 @@ let LANG = DEFAULT_LANG;
 try { const l = localStorage.getItem('pynthLang'); if (LANGS.includes(l)) LANG = l; } catch (e) {}
 document.documentElement.lang = LANG;
 const T = TEXTS[LANG] || {};
-// Meldungen vom Server mit eingesetzten Werten ("Verbinde mit X ...") am Muster erkennen
-const NESTED = new Set(['label', 'role', 'name', 'what', 'msg', 'note']);   // diese Teile auch übersetzen
-const PATTERNS = Object.keys(T).filter(k => /\{\w+\}/.test(k)).map(k => {
-  const names = [], src = k.split(/(\{\w+\})/).map(part => {
-    const m = part.match(/^\{(\w+)\}$/);
-    if (m) { names.push(m[1]); return '([\\s\\S]+?)'; }
-    return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('');
-  return {re: new RegExp('^' + src + '$'), names, key: k};
-});
 const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (m, k) => k in vars ? vars[k] : m);
-const trCache = new Map();
-// tr("Text") oder tr("{n} Takte", {n}): auf Englisch aus TEXTS, sonst (oder wenn er fehlt) der deutsche Text
+// tr("Text"), tr("{n} Takte", {n}) oder eine Meldung vom Server ({text, vars}, i18n.Msg; Werte darin
+// koennen selbst Meldungen sein): auf Englisch aus TEXTS, sonst (oder wenn er fehlt) der deutsche Text
 function tr(s, vars) {
   if (s == null) return s;
+  if (typeof s === 'object') {
+    const v = {};
+    for (const [k, x] of Object.entries(s.vars || {})) v[k] = x !== null && typeof x === 'object' ? tr(x) : x;
+    return tr(s.text, v);
+  }
   s = String(s);
   if (vars) return fill(T[s] ?? s, vars);
   if (LANG === 'de' || !s) return s;
-  if (s in T) return T[s];
-  if (trCache.has(s)) return trCache.get(s);
-  let out = s;
-  for (const p of PATTERNS) {
-    const m = s.match(p.re); if (!m) continue;
-    const v = {}; p.names.forEach((n, i) => v[n] = NESTED.has(n) ? tr(m[i + 1]) : m[i + 1]);
-    out = fill(T[p.key], v); break;
-  }
-  if (trCache.size < 500) trCache.set(s, out);
-  return out;
+  return T[s] ?? s;
 }
 // Feste Texte aus index.html (Text, title, placeholder) einmal beim Laden übersetzen
 function trPage() {

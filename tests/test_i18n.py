@@ -1,4 +1,5 @@
 """Uebersetzung der Web-UI (#40): jeder Text der UI hat einen englischen Eintrag in pynth/i18n.py."""
+import ast
 import json
 import re
 import shutil
@@ -93,21 +94,52 @@ def test_placeholders_match():
         assert sorted(re.findall(r"\{(\w+)\}", de)) == sorted(re.findall(r"\{(\w+)\}", en)), de
 
 
+def _msg_calls():
+    """Alle Msg("...", k=...) mit festem Text im Server-Code: (Datei:Zeile, Text, Namen der Werte)."""
+    out = []
+    for f in sorted((ROOT / "pynth").glob("*.py")):
+        for node in ast.walk(ast.parse(f.read_text())):
+            if (isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) == "Msg"
+                    and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+                out.append((f"{f.name}:{node.lineno}", node.args[0].value, sorted(k.arg for k in node.keywords)))
+    return out
+
+
+def test_server_msgs_known_and_complete():
+    """Server-Meldungen (#107): Text ist ein bekannter Schluessel, die Werte passen zu den Platzhaltern."""
+    calls = _msg_calls()
+    assert len(calls) > 30                              # Suche findet die Meldungen wirklich
+    for where, text, names in calls:
+        assert _known(text), (where, text)
+        assert sorted(re.findall(r"\{(\w+)\}", text)) == names, (where, text, names)
+    for label in system.BUSY_TEXT.values():
+        assert _known(label), label
+
+
+def test_msg_python_side():
+    m = i18n.Msg("Läuft schon: {what}", what=i18n.Msg("Update"))
+    assert json.loads(json.dumps(m)) == {"text": "Läuft schon: {what}", "vars": {"what": {"text": "Update"}}}
+    assert str(m) == "Läuft schon: Update"
+    assert str(i18n.lines("Fehler: {e}", "x")) == "Fehler: {e}\nx"
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
-def test_js_tr_patterns():
-    """tr() in core.js: direkte Texte, Platzhalter und Server-Meldungen mit eingesetzten Werten."""
+def test_js_tr_msgs():
+    """tr() in core.js: direkte Texte, Platzhalter und Server-Meldungen ({text, vars}, auch verschachtelt)."""
     src = (ROOT / "web" / "js" / "core.js").read_text()
     part = src[src.index("let LANG"):src.index("// Feste Texte aus index.html")]
-    cases = {
-        "Resonanz": "Resonance",
-        "Verbinde mit Heimnetz ...": "Connecting to Heimnetz ...",
-        "Gelernt: Resonanz -> Knob 2 in Bank 1": "Learned: Resonance -> knob 2 in bank 1",
-        "Läuft schon: Update": "Already running: Update",
-        "ganz unbekannt": "ganz unbekannt",
-    }
+    cases = [
+        ("Resonanz", "Resonance"),
+        (i18n.Msg("Verbinde mit {ssid} ...", ssid="Heimnetz"), "Connecting to Heimnetz ..."),
+        (i18n.Msg("Gelernt: {label} -> Knob {k} in Bank {b}", label=i18n.Msg("Resonanz"), k=2, b=1),
+         "Learned: Resonance -> knob 2 in bank 1"),
+        (i18n.Msg("Läuft schon: {what}", what=i18n.Msg("Update")), "Already running: Update"),
+        ("ganz unbekannt", "ganz unbekannt"),
+        (i18n.Msg("ganz unbekannt: {x}", x="1"), "ganz unbekannt: 1"),
+    ]
     js = (i18n.js_source() + "const localStorage = {getItem: () => 'en'}, document = {documentElement: {}};\n"
-          + part + f"\nconst C = {json.dumps(cases)};\n"
-          "console.log(JSON.stringify([Object.keys(C).map(k => tr(k)), tr('{n} Takte', {n: 3})]));")
+          + part + f"\nconst C = {json.dumps([c for c, _ in cases])};\n"
+          "console.log(JSON.stringify([C.map(k => tr(k)), tr('{n} Takte', {n: 3})]));")
     got, takte = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
-    assert got == list(cases.values())
+    assert got == [want for _, want in cases]
     assert takte == "3 bars"

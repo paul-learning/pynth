@@ -24,6 +24,7 @@ from .buttons import ButtonPress
 from .ctrlconfig import (DEFAULT_CONFIG, N_KNOBS, N_PADS, TAKEOVER_MODES, TRANSPORT,  # noqa: F401
                          TRANSPORT_LABELS, parse)
 from .ctrlconfig import matches as _matches
+from .i18n import Msg
 from .storage import load_json, save_json
 
 log = logging.getLogger("pynth.controller")
@@ -132,43 +133,43 @@ class Controller:
         return True
 
     @_locked
-    def note_hint(self, channel: int, note: int, learning: bool) -> str | None:
+    def note_hint(self, channel: int, note: int, learning: bool) -> Msg | None:
         """Belegte Taste wurde gedrueckt: Text, warum sie nicht spielt (None = nichts zeigen)."""
         role = None if learning else self.role_of("note", channel, note)
         if role:
-            return (f"Note {note} (Kanal {channel}) ist als {role} belegt und spielt "
-                    "nicht. Lösen: in der Web-UI Rechtsklick auf das Feld.")
+            return Msg("Note {note} (Kanal {ch}) ist als {role} belegt und spielt nicht. "
+                       "Lösen: in der Web-UI Rechtsklick auf das Feld.", note=note, ch=channel, role=role)
         return None
 
     @_locked
-    def learn_direct(self, spec: str, pid: str) -> tuple[bool, str, float]:
+    def learn_direct(self, spec: str, pid: str) -> tuple[bool, Msg, float]:
         """MIDI-Learn eines Reglers auf den Eingang spec ("cc:1:74").
         Ist der Eingang ein Bank-Knob, landet der Regler in der aktiven Bank. Sonst wird er
         direkt (in allen Baenken) belegt und der Eingang hier vergessen.
         Liefert (in_bank, Hinweistext, Anzeigedauer in s)."""
-        label = self.params.params[pid].label
+        label = Msg(self.params.params[pid].label)
         knob = self.knob_index(spec)
         if knob is not None:
             self.assign(self.bank, knob, pid)
             log.info("MIDI-Learn: Bank %d Knob %d -> %s", self.bank + 1, knob + 1, pid)
-            return True, f"Gelernt: {label} -> Knob {knob + 1} in Bank {self.bank + 1}", 3
+            return True, Msg("Gelernt: {label} -> Knob {k} in Bank {b}", label=label, k=knob + 1, b=self.bank + 1), 3
         self.forget_input(spec)                  # Knopf ist jetzt direkt belegt
         cc = spec.rsplit(":", 1)[1]
-        return False, (f"CC {cc} ist kein Bank-Knob -> {label} gilt in ALLEN Bänken. "
-                       "Falls das ein Bank-Knob sein soll: Knobs unter "
-                       "'Controller einrichten' neu anlernen."), 6
+        return False, Msg("CC {cc} ist kein Bank-Knob -> {label} gilt in ALLEN Bänken. "
+                          "Falls das ein Bank-Knob sein soll: Knobs unter "
+                          "'Controller einrichten' neu anlernen.", cc=cc, label=label), 6
 
     @_locked
-    def role_of(self, kind: str, channel: int, number: int) -> str | None:
+    def role_of(self, kind: str, channel: int, number: int) -> Msg | None:
         """Wofuer ist dieser Eingang belegt? (Text fuer die Web-UI, z.B. 'Looper-Taste Takt +')"""
         for i, s in enumerate(self.config["transport"]):
             if _matches(s, kind, channel, number):
-                return f"Looper-Taste „{TRANSPORT_LABELS[i]}“"
+                return Msg("Looper-Taste „{name}“", name=Msg(TRANSPORT_LABELS[i]))
         for i, s in enumerate(self.config["pads"]):
             if _matches(s, kind, channel, number):
-                return f"Pad {i + 1}"
+                return Msg("Pad {n}", n=i + 1)
         if any(_matches(s, kind, channel, number) for s in self.config["next_bank"]):
-            return "Weiter-Taste"
+            return Msg("Weiter-Taste")
         return None
 
     @_locked

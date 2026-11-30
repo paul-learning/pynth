@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 from . import events, system
+from .i18n import Msg, lines
 from .storage import load_json, save_json
 from .system import Busy, install_cmd
 
@@ -118,14 +119,14 @@ class Updater:
         return {"pin": self._pin() is not None, "restart": system.allowed("restart"),
                 "git": bool(self.repo and (self.repo / ".git").exists()), "rollback": GUARD.exists()}
 
-    def check_pin(self, pin) -> str | None:
+    def check_pin(self, pin) -> Msg | str | None:
         """None = PIN stimmt, sonst Fehlermeldung."""
         now = time.monotonic()
         if now < self._locked_until:
-            return f"Zu viele Fehlversuche, bitte {int(self._locked_until - now) + 1} s warten"
+            return Msg("Zu viele Fehlversuche, bitte {n} s warten", n=int(self._locked_until - now) + 1)
         stored = self._pin()
         if stored is None:
-            return f"Keine PIN gesetzt. Einmal am Pi ausführen: {self.setup_cmd}"
+            return Msg("Keine PIN gesetzt. Einmal am Pi ausführen: {cmd}", cmd=self.setup_cmd)
         try:
             ok = hmac.compare_digest(_hash(str(pin or ""), bytes.fromhex(stored["salt"]),
                                            int(stored.get("iter", PIN_ITER))), stored["hash"])
@@ -139,7 +140,7 @@ class Updater:
         if self._fails >= MAX_FAILS:
             self._fails = 0
             self._locked_until = now + LOCK_S
-            return f"Falsche PIN. Zu viele Fehlversuche, Update für {LOCK_S // 60} Minuten gesperrt"
+            return Msg("Falsche PIN. Zu viele Fehlversuche, Update für {n} Minuten gesperrt", n=LOCK_S // 60)
         return "Falsche PIN"
 
     def update(self, pin) -> dict:
@@ -147,20 +148,20 @@ class Updater:
         Fortschritt kommt als Live-Meldung "update" an alle Browser."""
         if not (self.repo and (self.repo / ".git").exists()):
             return {"ok": False, "error": "Kein Git-Checkout gefunden"}
-        with self.busy.lock:
-            if self.busy.label:
-                return {"ok": False, "error": "Läuft schon: " + self.busy.label}
-            err = self.check_pin(pin)
-            if err:
-                return {"ok": False, "error": err}
-            if not system.allowed("restart"):
-                return {"ok": False, "error": f"Neustart nicht eingerichtet. Einmal am Pi ausführen: {self.setup_cmd}"}
-            self.busy.label = "update"
+        err = self.check_pin(pin)
+        if err:
+            return {"ok": False, "error": err}
+        if not system.allowed("restart"):
+            return {"ok": False, "error": Msg("Neustart nicht eingerichtet. Einmal am Pi ausführen: {cmd}",
+                                              cmd=self.setup_cmd)}
+        err = self.busy.take("update")
+        if err:
+            return {"ok": False, "error": err}
         self.update_log, self.update_state = [], ""
         threading.Thread(target=self._update_worker, name="update", daemon=True).start()
         return {"ok": True}
 
-    def _say(self, msg: str, state: str = "running"):
+    def _say(self, msg, state: str = "running"):
         log.info("Update: %s", msg)
         self.update_log.append(msg)
         self.update_state = state
@@ -176,15 +177,15 @@ class Updater:
             self._do_update()
         except Exception as e:                  # nie mit busy haengen bleiben
             log.exception("Update fehlgeschlagen")
-            self._say(f"Fehler: {e}", "error")
+            self._say(Msg("Fehler: {e}", e=str(e)), "error")
         finally:
             self.busy.release()
 
     def _do_update(self):
         branch = self._git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
         if branch != BRANCH:
-            return self._say(f"Der Pi ist auf Branch „{branch}“, nicht „{BRANCH}“. Bitte per SSH wechseln.",
-                             "error")
+            return self._say(Msg("Der Pi ist auf Branch „{branch}“, nicht „{main}“. Bitte per SSH wechseln.",
+                                 branch=branch, main=BRANCH), "error")
         old = self._git("rev-parse", "HEAD").stdout.strip()
         self._say("Hole Änderungen von GitHub ...")
         try:
@@ -193,37 +194,40 @@ class Updater:
             return self._say("Keine Antwort von GitHub (Internet?). Nichts geändert.", "error")
         if r.returncode != 0:
             msg = (r.stderr or r.stdout).strip().splitlines()
-            return self._say("git pull fehlgeschlagen, nichts neu gestartet:\n" + "\n".join(msg[-6:]), "error")
+            return self._say(lines(Msg("git pull fehlgeschlagen, nichts neu gestartet:"), "\n".join(msg[-6:])), "error")
         new = self._git("rev-parse", "HEAD").stdout.strip()
         if new == old:
             return self._say("Schon aktuell, kein Neustart nötig.", "done")
         commits = self._git("log", "--oneline", "--no-decorate", f"{old}..{new}").stdout.strip().splitlines()
-        self._say(f"{len(commits)} neue Änderung(en):\n" + "\n".join(commits[:15])
-                  + ("\n..." if len(commits) > 15 else ""))
+        self._say(lines(Msg("{n} neue Änderung(en):", n=len(commits)),
+                        "\n".join(commits[:15]) + ("\n..." if len(commits) > 15 else "")))
         changed = set(self._git("diff", "--name-only", old, new).stdout.split())
         notes = []
         if changed & {"deploy/pynth.service", "deploy/pynth-system.sudoers", "deploy/update_guard.py"}:
-            notes.append(f"Dienst-Datei/sudo-Regel geändert: per SSH {self.setup_cmd} ausführen.")
+            notes.append(Msg("Dienst-Datei/sudo-Regel geändert: per SSH {cmd} ausführen.", cmd=self.setup_cmd))
         if "requirements.txt" in changed:
-            notes.append(f"requirements.txt geändert: per SSH {sys.executable} -m pip install -r {self.repo}/requirements.txt")
+            notes.append(Msg("requirements.txt geändert: per SSH {cmd}",
+                             cmd=f"{sys.executable} -m pip install -r {self.repo}/requirements.txt"))
         if any(f.startswith("deploy/pynth-wifi") or f == "deploy/install-wifi.sh" for f in changed):
-            notes.append(f"WLAN-Skript geändert: per SSH {install_cmd(self.repo, 'install-wifi.sh')}")
+            notes.append(Msg("WLAN-Skript geändert: per SSH {cmd}", cmd=install_cmd(self.repo, "install-wifi.sh")))
         for n in notes:
-            self._say("Hinweis: " + n)
+            self._say(Msg("Hinweis: {note}", note=n))
         # Probelauf im neuen Stand: baut dabei auch den C-Kern, dann startet Pynth gleich schnell
         self._say("Übersetze den C-Kern ..." if "pynth/_kernel.c" in changed else "Teste den neuen Stand ...")
         err = self._smoke_test()
         if err:
             if self._git("reset", "--hard", old).returncode == 0:
                 self._precompile()              # C-Kern des alten Stands (meist noch im Cache)
-                head = "Der neue Stand startet nicht. Zurück auf den alten Stand, Pynth läuft weiter wie vorher."
+                head = Msg("Der neue Stand startet nicht. Zurück auf den alten Stand, Pynth läuft weiter wie vorher.")
             else:
-                head = f"Der neue Stand startet nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old[:12]}"
-            return self._say(head + "\n" + err, "error")
+                head = Msg("Der neue Stand startet nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}",
+                           old=old[:12])
+            return self._say(lines(head, err), "error")
         self._precompile()
         if not GUARD.exists():
-            self._say("Hinweis: Ohne Rückweg, falls der neue Stand nach dem Neustart nicht läuft. "
-                      f"Einrichten per SSH: {self.setup_cmd}")
+            self._say(Msg("Hinweis: {note}", note=Msg(
+                "Ohne Rückweg, falls der neue Stand nach dem Neustart nicht läuft. Einrichten per SSH: {cmd}",
+                cmd=self.setup_cmd)))
         self._say("Starte Pynth neu ... die Seite lädt gleich von selbst neu.", "restarting")
         try:
             self.before_shutdown()
@@ -235,10 +239,10 @@ class Updater:
         if r.returncode != 0:
             if self.data:
                 (self.data / PENDING).unlink(missing_ok=True)
-            self._say("Neustart fehlgeschlagen: " + ((r.stderr or r.stdout).strip()[-300:] or str(r.returncode))
-                      + ". Das Update ist geladen, wirkt aber erst nach einem Neustart.", "error")
+            self._say(Msg("Neustart fehlgeschlagen: {e}. Das Update ist geladen, wirkt aber erst nach einem Neustart.",
+                          e=(r.stderr or r.stdout).strip()[-300:] or str(r.returncode)), "error")
 
-    def _smoke_test(self) -> str:
+    def _smoke_test(self):
         """Neuen Stand in einem eigenen Prozess eine kurze Demo rendern lassen.
         Leer = gut, sonst die letzten Zeilen der Fehlermeldung."""
         with tempfile.TemporaryDirectory(prefix="pynth-check-") as tmp:
@@ -249,13 +253,13 @@ class Updater:
                 r = subprocess.run(cmd, cwd=str(self.repo), capture_output=True, text=True,
                                    timeout=SMOKE_TIMEOUT)
             except subprocess.TimeoutExpired:
-                return f"Probelauf nach {SMOKE_TIMEOUT} s abgebrochen"
+                return Msg("Probelauf nach {n} s abgebrochen", n=SMOKE_TIMEOUT)
             except OSError as e:
                 return str(e)
             if r.returncode == 0 and (Path(tmp) / "check.wav").exists():
                 return ""
-            lines = (r.stderr or r.stdout).strip().splitlines()
-            return "\n".join(lines[-6:]) or f"Fehler {r.returncode}"
+            out = (r.stderr or r.stdout).strip().splitlines()
+            return "\n".join(out[-6:]) or Msg("Fehler {code}", code=r.returncode)
 
     def _precompile(self):
         """C-Kern und Bytecode bauen, damit der naechste Start schnell ist."""
@@ -275,7 +279,7 @@ class Updater:
         if pending.exists():
             p = load_json(pending) or {}
             pending.unlink(missing_ok=True)
-            self.update_log = [f"Update installiert, Pynth läuft (Stand {str(p.get('new', ''))[:8]})"]
+            self.update_log = [Msg("Update installiert, Pynth läuft (Stand {rev})", rev=str(p.get("new", ""))[:8])]
             self.update_state = "done"
             log.info("Update: neuer Stand laeuft")
         if result.exists():
@@ -283,10 +287,11 @@ class Updater:
             result.unlink(missing_ok=True)
             old, new = str(r.get("old", ""))[:8], str(r.get("new", ""))[:8]
             if r.get("error"):
-                msg = (f"Der neue Stand ({new}) startete nicht, Zurücksetzen fehlgeschlagen. "
-                       f"Per SSH: git reset --hard {old}")
+                msg = Msg("Der neue Stand ({new}) startete nicht, Zurücksetzen fehlgeschlagen. "
+                          "Per SSH: git reset --hard {old}", new=new, old=old)
             else:
-                msg = f"Der neue Stand ({new}) startete nicht. Pynth ist automatisch zurück auf {old}."
+                msg = Msg("Der neue Stand ({new}) startete nicht. Pynth ist automatisch zurück auf {old}.",
+                          new=new, old=old)
             self.update_log, self.update_state = [msg], "error"
             self.rolled_back = True
             log.warning("Update: %s", msg)

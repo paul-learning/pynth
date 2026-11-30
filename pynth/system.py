@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from . import events
+from .i18n import Msg
 
 log = logging.getLogger("pynth.system")
 
@@ -29,6 +30,7 @@ MESSAGES = {
     "poweroff": "Pi fährt herunter. Wenn die grüne LED aus ist (ca. 20 s), kannst du den Stecker ziehen.",
     "reboot": "Pi startet neu. Die Seite lädt von selbst neu, sobald Pynth wieder läuft (ca. 1 Minute).",
 }
+BUSY_TEXT = {"poweroff": "Ausschalten", "reboot": "Neustart", "update": "Update"}   # "Läuft schon: ..."
 
 
 HOTSPOT_NET = "10.42."      # NetworkManager-Hotspot (shared), der Pi ist dort 10.42.0.1
@@ -110,11 +112,11 @@ class Busy:
         self.lock = threading.Lock()
         self.label: str | None = None
 
-    def take(self, label: str) -> str | None:
+    def take(self, label: str) -> Msg | None:
         """None = belegt fuer label, sonst Fehlertext."""
         with self.lock:
             if self.label:
-                return "Läuft schon: " + self.label
+                return Msg("Läuft schon: {what}", what=Msg(BUSY_TEXT.get(self.label, self.label)))
             self.label = label
             return None
 
@@ -141,7 +143,7 @@ class System:
         if cmd not in COMMANDS:
             raise ValueError("unbekannter Befehl")
         if not allowed(cmd):
-            return {"ok": False, "error": f"Nicht eingerichtet. Einmal am Pi ausführen: {self.setup_cmd}"}
+            return {"ok": False, "error": Msg("Nicht eingerichtet. Einmal am Pi ausführen: {cmd}", cmd=self.setup_cmd)}
         err = self.busy.take(cmd)
         if err:
             return {"ok": False, "error": err}
@@ -157,7 +159,7 @@ class System:
             r = None
             err = str(e)
         if r is None or r.returncode != 0:
-            err = err if r is None else (r.stderr or r.stdout).strip()[-300:] or f"Fehler {r.returncode}"
+            err = err if r is None else (r.stderr or r.stdout).strip()[-300:] or Msg("Fehler {code}", code=r.returncode)
             log.warning("System: %s fehlgeschlagen: %s", cmd, err)
             self.busy.release()
             return {"ok": False, "error": err}

@@ -13,6 +13,8 @@ import time
 from collections import deque
 
 from . import events
+from .ctrlconfig import TRANSPORT, TRANSPORT_LABELS
+from .i18n import Msg
 
 log = logging.getLogger("pynth.midi")
 
@@ -22,7 +24,6 @@ CONTINUOUS = ("control_change", "pitchwheel", "aftertouch", "polytouch")   # im 
 # MIDI Machine Control (Sysex F0 7F <id> 06 <cmd> F7), senden viele Transport-Tasten ab Werk.
 # Vor (Fast Forward) / Zurueck (Rewind) = Looper-Takt dazu / weg.
 MMC = {1: "stop", 2: "play", 3: "play", 4: "bar_add", 5: "bar_remove", 6: "record", 9: "stop"}
-MMC_TEXT = {"bar_add": "Takt +", "bar_remove": "Takt −"}
 
 
 class MidiManager:
@@ -67,7 +68,7 @@ class MidiManager:
     def announce(self):
         self.bus.publish(events.MIDI, self.info())
 
-    def _show(self, text: str, hold: float = 0.0):
+    def _show(self, text, hold: float = 0.0):
         """Letzte MIDI-Nachricht in der Web-UI anzeigen (max. ~10x pro Sekunde).
         hold > 0: wichtiger Hinweis, sofort zeigen und so viele Sekunden stehen lassen."""
         now = time.monotonic()
@@ -98,7 +99,7 @@ class MidiManager:
                 ch = msg.channel + 1
                 on = t == "note_on" and msg.velocity > 0
                 if on:
-                    self._show(f"Note {msg.note} (Kanal {ch}) Velocity {msg.velocity}")
+                    self._show(Msg("Note {note} (Kanal {ch}) Velocity {v}", note=msg.note, ch=ch, v=msg.velocity))
                 learning = ctl and ctl.learn_slot is not None
                 if ctl and on and ctl.handle_note(ch, msg.note, msg.velocity):
                     hint = ctl.note_hint(ch, msg.note, learning)
@@ -114,18 +115,19 @@ class MidiManager:
             elif t == "sysex":
                 d = msg.data
                 if ctl and len(d) >= 4 and d[0] == 0x7F and d[2] == 0x06 and d[3] in MMC:
-                    self._show(f"MMC {MMC_TEXT.get(MMC[d[3]], MMC[d[3]].capitalize())} -> Looper")
+                    name = TRANSPORT_LABELS[TRANSPORT.index(MMC[d[3]])]
+                    self._show(Msg("MMC {name} -> Looper", name=Msg(name)))
                     ctl.transport(MMC[d[3]])
             elif t == "program_change":
                 ch = msg.channel + 1
-                self._show(f"Program Change {msg.program} (Kanal {ch})")
+                self._show(Msg("Program Change {p} (Kanal {ch})", p=msg.program, ch=ch))
                 if ctl:
                     ctl.handle_program(ch, msg.program)
             elif t == "pitchwheel":
                 self.engine.pitch_bend(msg.pitch / 8192.0)
             elif t == "control_change":
                 key = f"{msg.channel + 1}:{msg.control}"
-                self._show(f"CC {msg.control} (Kanal {msg.channel + 1}) = {msg.value}")
+                self._show(Msg("CC {cc} (Kanal {ch}) = {v}", cc=msg.control, ch=msg.channel + 1, v=msg.value))
                 if not self.map.learn_target and ctl and ctl.handle_cc(msg.channel + 1, msg.control, msg.value):
                     return
                 done = self.map.handle_cc(key, msg.value)

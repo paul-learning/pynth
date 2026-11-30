@@ -42,7 +42,7 @@ $('#updform').onsubmit = async e => {
   $('#updpin').value = '';
   if (!r.ok) { m.className = 'err'; m.textContent = tr(r.error); $('#updgo').disabled = false; }
 };
-const trLog = log => log.map(line => line.split('\n').map(tr).join('\n')).join('\n');   // Update-Meldungen vom Pi
+const trLog = log => log.map(l => typeof l === 'object' ? tr(l) : l.split('\n').map(tr).join('\n')).join('\n');   // Update-Meldungen vom Pi (Msg oder Git-Ausgabe)
 const loadSys = () => fetch('/api/system').then(r => r.json()).then(setSys).catch(() => {});
 let diagTimer = null;
 async function loadDiag() {

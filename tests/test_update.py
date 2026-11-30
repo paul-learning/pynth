@@ -91,7 +91,7 @@ def test_failed_smoke_test_resets_without_restart(repos, monkeypatch):
     sysm._do_update()
     assert git(pi, "rev-parse", "HEAD") == old
     assert calls == [] and not (data / update.PENDING).exists()
-    assert said[-1]["state"] == "error" and "ImportError: kaputt" in said[-1]["msg"]
+    assert said[-1]["state"] == "error" and "ImportError: kaputt" in str(said[-1]["msg"])
 
 
 def test_good_update_restarts_and_is_confirmed_when_ready(repos, monkeypatch):
@@ -114,7 +114,7 @@ def test_rollback_is_reported_after_start(repos, monkeypatch):
     sysm, _, _ = make_system(pi, data, monkeypatch)
     sysm.started()
     st = sysm.status()
-    assert st["update_state"] == "error" and "aaaaaaaa" in st["update_log"][0]
+    assert st["update_state"] == "error" and "aaaaaaaa" in str(st["update_log"][0])
     assert not (data / update.RESULT).exists()
 
 
@@ -200,4 +200,5 @@ def test_power_and_update_share_busy(repos, monkeypatch):
     upd, _, _ = make_system(pi, data, monkeypatch)
     sysm = system.System(lambda *a: None, busy=upd.busy)
     assert upd.busy.take("update") is None
-    assert sysm.power("reboot") == {"ok": False, "error": "Läuft schon: update"}
+    r = sysm.power("reboot")
+    assert r["ok"] is False and str(r["error"]) == "Läuft schon: Update"
