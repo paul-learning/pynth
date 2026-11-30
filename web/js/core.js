@@ -4,6 +4,16 @@
 const $ = s => document.querySelector(s);
 let schema = {}, values = {}, midi = {map:{}, learn:null, ports:[]}, ctrl = null;
 const ui = {};   // id -> {slider, val, seg, learn}
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);   // fuer innerHTML
+
+// --- Anmeldung der Bereiche (#106): core.js kennt Looper, Live-Ansicht und Controller nicht.
+// Sie melden sich hier an; main.js (SSE) und core.js loesen nur das Ereignis aus.
+//   'build'  Regler-Karten sind neu gebaut (Schema bekannt)
+//   'param'  ein Wert hat sich geaendert: fn(id)
+//   'ctrl'   Controller-Baenke/Learn neu (ctrl ist gesetzt)
+const hooks = {build: [], param: [], ctrl: []};
+function hook(name, fn) { hooks[name].push(fn); }
+function emit(name, ...args) { for (const fn of hooks[name]) fn(...args); }
 
 // --- Sprache (#40): Texte sind deutsch, TEXTS (/js/texts.js aus pynth/i18n.py) hat das Englische ---
 let LANG = DEFAULT_LANG;
@@ -131,13 +141,7 @@ function build(state) {
     cards[p.group].appendChild(row);
   }
   for (const id in values) refresh(id);
-  buildCtrl();
-}
-
-function refreshKnobVals() {
-  for (const el of document.querySelectorAll('#knobs .kv')) {
-    const pid = el.dataset.pid; el.textContent = pid && schema[pid] ? fmt(schema[pid], values[pid]) : '';
-  }
+  emit('build');
 }
 
 function refresh(id) {
@@ -146,8 +150,7 @@ function refresh(id) {
   e.val.textContent = fmt(p, v);
   if (e.slider && document.activeElement !== e.slider) e.slider.value = Math.round(toNorm(p, v) * 1000);
   if (e.seg) for (const b of e.seg.children) b.classList.toggle('on', b.dataset.v === v);
-  if (ctrl && ctrl.banks[ctrl.bank].params.includes(id)) { refreshKnobVals(); refreshLive(id); }
-  if ((id.startsWith('looper.') || id === 'arp.on') && loop) { drawLoopSettings(); drawLooper(); }
+  emit('param', id);
 }
 
 function refreshMidi() {

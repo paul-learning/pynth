@@ -41,6 +41,8 @@ function buildLive() {
     refreshLive(pid, true);
   });
 }
+hook('ctrl', buildLive);
+hook('param', id => refreshLive(id));   // nur Regler der aktiven Bank haben Kacheln
 const hotTimers = new WeakMap();
 function refreshLive(id, quiet) {
   const tiles = liveTiles[id], p = schema[id]; if (!tiles || !p || values[id] === undefined) return;
