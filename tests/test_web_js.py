@@ -73,3 +73,24 @@ def test_browser_has_no_copy_of_looper_rules():
 def test_js_syntax(name):
     r = subprocess.run(["node", "--check", str(ROOT / "web" / "js" / name)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def _top_level_names(src: str) -> set[str]:
+    names = set(re.findall(r"^(?:async )?function (\w+)", src, re.M))
+    for decl in re.findall(r"^(?:let|const) (.+?)(?:;|$)", src, re.M):
+        names.update(re.findall(r"(?:^|,)\s*(\w+)\s*=", decl))
+    return names
+
+
+def test_ui_areas_do_not_call_each_other():
+    """#106: core.js ist die Basis und kennt keinen Bereich; die Bereiche kennen sich nicht
+    gegenseitig, sondern melden sich mit hook() an. Nur main.js (SSE, Start) verdrahtet."""
+    js = {p.stem: p.read_text() for p in (ROOT / "web" / "js").glob("*.js")}
+    areas = sorted(set(js) - {"core", "main"})
+    defined = {name: _top_level_names(src) for name, src in js.items()}
+    for user in ["core", *areas]:
+        for owner in areas:
+            if owner == user:
+                continue
+            used = sorted(n for n in defined[owner] if re.search(rf"(?<![\w.'#-]){n}\b", js[user]))
+            assert not used, f"{user}.js benutzt {used} aus {owner}.js"

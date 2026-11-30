@@ -36,7 +36,8 @@ def test_looper_reports_on_bus_from_reporter_not_audio_thread(built):
 
 
 def test_learned_knob_forgets_direct_mapping(built):
-    assert built.controller.on_learned == built.midi.forget_spec
+    assert built.controller.on_learned == built.midi.map.forget_spec
+    assert built.midi.map.on_change == built.midi.announce
 
 
 def test_state_survives_restart(built, tmp_path):

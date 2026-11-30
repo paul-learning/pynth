@@ -455,8 +455,11 @@ pynth/fast.py     übersetzt pynth/_kernel.c (C-Kern) nach pynth/_build/ und lä
 pynth/engine.py   Ablauf pro Block: Events, LFO, Noise, Filter, Limiter
 pynth/voices.py   Stimmen: Zuteilung, Hüllkurve, Analog-Drift, C-Kern-Aufruf
 pynth/fx.py       Wärme, Lautstärke, Delay, Hall, Metronom
-pynth/midi.py     MIDI-Eingang, Hotplug, CC-Mapping, Learn
-pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten
+pynth/midi.py     MIDI-Eingang, Hotplug, MIDI-Monitor: Nachricht -> Controller / Direkt-Belegung
+pynth/midimap.py  Direkt-Belegung CC -> Regler (midi_map.json) und deren Learn („L“)
+pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten, Controller-Learn
+pynth/ctrlconfig.py controller.json: Aufbau, Standardwerte, Laden
+pynth/buttons.py  Tasten: neuer Druck oder Loslassen? (momentary/toggle)
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)
 pynth/loopfile.py Looper-Schleife in loop.json sichern und beim Start laden

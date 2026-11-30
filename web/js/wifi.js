@@ -2,7 +2,6 @@
 // Klassisches Skript (kein Modul): alle Dateien teilen sich einen globalen Bereich,
 // Reihenfolge siehe index.html.
 // --- WLAN ---
-const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 function setWifi(w) {
   const sum = !w.available ? tr('kein WLAN-Gerät') : w.mode === 'hotspot' ? tr('Hotspot aktiv ({ip})', {ip: w.ip || '10.42.0.1'})
     : w.mode === 'client' ? tr('verbunden mit {name}', {name: w.connection}) + (w.ip ? ' · ' + w.ip : '')

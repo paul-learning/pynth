@@ -4,6 +4,7 @@ import threading
 
 from pynth.controller import Controller
 from pynth.midi import MidiManager
+from pynth.midimap import MidiMap
 from pynth.params import ParamStore
 from pynth.storage import save_json
 
@@ -55,17 +56,22 @@ def test_controller_info_is_snapshot(tmp_path):
 def test_midi_and_web_threads_together(tmp_path):
     params = ParamStore()
     ctl = Controller(params, tmp_path / "controller.json")
-    midi = MidiManager(None, params, tmp_path / "midi_map.json", ctl)
+    mm = MidiMap(params, tmp_path / "midi_map.json", ctl)
+    midi = MidiManager(None, params.bus, mm, ctl)
+    mm.on_change = midi.announce
+    ctl.on_learned = mm.forget_spec
     ids = ["filter.cutoff", "filter.resonance", "lfo.rate"]
 
     def web(i):
-        midi.learn(ids[i % 3])
+        midi.map.learn(ids[i % 3])
+        if i % 7 == 0:
+            ctl.learn("knob", i % 8)       # Controller-Learn: MIDI-Thread ruft dann forget_spec
         json.dumps(midi.info())
         json.dumps(ctl.info())
         ctl.assign(i % 4, i % 8, ids[i % 3])
 
     def knob(i):                           # ein MIDI-Port-Thread dreht Knoepfe (lernt dabei)
         midi._on_message(CC(i % 5, i % 128), "port")
-        midi.unmap(ids[(i + 1) % 3])
+        midi.map.unmap(ids[(i + 1) % 3])
 
     run_parallel(web, knob, n=100)

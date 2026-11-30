@@ -107,8 +107,11 @@ def build(args) -> App:
     midi = None
     if not args.no_midi:
         from .midi import MidiManager
-        midi = MidiManager(engine, params, data / "midi_map.json", controller)
-        controller.on_learned = midi.forget_spec       # als Knob gelernt: alte Direkt-Belegung weg
+        from .midimap import MidiMap
+        midimap = MidiMap(params, data / "midi_map.json", controller)
+        midi = MidiManager(engine, bus, midimap, controller)
+        midimap.on_change = midi.announce              # Belegung/Learn geaendert: Web-UI
+        controller.on_learned = midimap.forget_spec    # als Knob gelernt: alte Direkt-Belegung weg
 
     audio_info = {"samplerate": args.samplerate, "blocksize": args.blocksize,
                   "latency_ms": round(args.blocksize / args.samplerate * 1000), "audio": "aus"}

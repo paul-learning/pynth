@@ -3,7 +3,7 @@
 Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 
 ## Architektur in einem Absatz
-`params.py` ist die einzige Quelle fuer Regler (ID, Bereich, Kurve). Audio: `engine.py` (Audio-Thread, nur Ablauf pro Block) -> `voices.py` (Stimmen), `fx.py` (Effekte), `looper.py`, `dsp.py`, `fast.py` + `_kernel.c` (per ctypes). Eingang: `midi.py` (rtmidi-Threads) -> `controller.py`. UI und System: `web.py` (HTTP-Threads, SSE; liefert `web/index.html`, `web/app.css`, `web/js/*.js`), `events.py` (Event-Bus, alle Event-Namen), `i18n.py` (englische Texte, als `/js/texts.js`), `wifi.py`, `system.py` (sudo). Daten: `storage.py` (atomar), `presets.py`. Verdrahtung, Start und Hauptschleife: `app.py`; `__main__.py` ist nur Kommandozeile.
+`params.py` ist die einzige Quelle fuer Regler (ID, Bereich, Kurve). Audio: `engine.py` (Audio-Thread, nur Ablauf pro Block) -> `voices.py` (Stimmen), `fx.py` (Effekte), `looper.py`, `dsp.py`, `fast.py` + `_kernel.c` (per ctypes). Eingang: `midi.py` (rtmidi-Threads, nur Nachricht -> Aufruf) -> `controller.py` (Baenke, Pads, Learn; `ctrlconfig.py`, `buttons.py`) und `midimap.py` (Direkt-Belegung + Learn am Regler). UI und System: `web.py` (HTTP-Threads, SSE; liefert `web/index.html`, `web/app.css`, `web/js/*.js`), `events.py` (Event-Bus, alle Event-Namen), `i18n.py` (englische Texte, als `/js/texts.js`), `wifi.py`, `system.py` (sudo). Daten: `storage.py` (atomar), `presets.py`. Verdrahtung, Start und Hauptschleife: `app.py`; `__main__.py` ist nur Kommandozeile.
 
 ## Regeln
 - Audio-Thread: keine Locks, kein I/O, keine Logs, keine Broadcasts (#65). Melden heisst: Zustand ablegen, ein normaler Thread sendet (Beispiel `LooperReporter`).
@@ -20,11 +20,11 @@ Sprache im Repo: Deutsch (Commits, Kommentare, UI, Doku).
 
 ## Threads
 - Audio-Callback (sounddevice): `Engine.render`, liest Werte nur als Schnappschuss, Events kommen ueber `engine.events` (Queue).
-- rtmidi, ein Thread pro Port: `MidiManager._on_message` -> `Controller`. `midi-scan`: Ports alle 3 s.
+- rtmidi, ein Thread pro Port: `MidiManager._on_message` -> `Controller` / `MidiMap`. `midi-scan`: Ports alle 3 s.
 - HTTP, ein Thread pro Anfrage (`web.py`), SSE-Verbindungen bleiben offen.
 - Hauptschleife (`app.run`): `state.json` alle 5 s. Dazu `diag`, WLAN und Update im Hintergrund.
 - `looper-report` (`app.run`): alle 20 ms `LooperReporter.check()`, sendet Looper-Wechsel an die Web-UI.
-- Locks: `MidiManager._lock` und `Controller._lock` (RLock, immer erst MIDI, dann Controller), `EventBus._lock`. `info()` liefert Kopien, weil das JSON spaeter in einem anderen Thread entsteht.
+- Locks: `MidiManager._lock` (Nachrichten nacheinander, immer zuerst), `Controller._lock`, `MidiMap._lock` (haelt es nie, waehrend es den Controller aufruft; darum darf der Controller `forget_spec` aufrufen), `EventBus._lock`. `info()` liefert Kopien, weil das JSON spaeter in einem anderen Thread entsteht.
 
 ## Vor jedem PR: kurzer Selbst-Check
 Leichtgewichtig, ein Durchgang ueber den eigenen Diff (`git diff origin/main...`), kein Agent, keine Extra-Runden.
@@ -38,6 +38,6 @@ Ab und zu (etwa alle 20 bis 30 Feature-PRs) `.claude/agents/architecture-reviewe
 
 ## Review-Lehren
 Eine Zeile pro wiederkehrender Fehlerart, max. 50 Zeilen.
-- Web-UI geaendert: einmal im Browser laden (Playwright) und Konsolenfehler pruefen; pytest sieht JS-Laufzeitfehler nicht (z.B. Wert vom Server benutzt, bevor `build` das Schema kennt).
+- Web-UI geaendert: `tests/test_start.py` laedt die Seite in CI im Browser und meldet JS-Fehler beim Laden. Was erst nach einem Klick laeuft, sieht er nicht: das einmal selbst durchklicken (Playwright).
 - Audio-Thread: eine Exception bricht nur den Block ab (Log, Stille), ein verlorenes Note-Off haengt dann. Neue Noten-Pfade mit einem Engine-Test durchspielen, auch Loslassen/Umschalten mitten in einer Note.
 - HTTP/Keep-Alive: `web.py` braucht TCP_NODELAY (`disable_nagle_algorithm`), sonst kommt jede Antwort ~40 ms zu spaet (Nagle + Delayed ACK). Test: `test_keepalive_antwort_ohne_nagle_verzoegerung`.

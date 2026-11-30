@@ -1,4 +1,5 @@
 # Fuer die Tests (lokal und CI): python -m pytest -q
-# Ohne Soundkarte und MIDI, darum nur numpy + pytest.
+# Ohne Soundkarte und MIDI, darum nur numpy + pytest. Optional fuer den Browser-Test in
+# tests/test_start.py: pip install playwright && python -m playwright install chromium
 numpy>=1.24,<3
 pytest>=7,<10

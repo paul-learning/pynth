@@ -116,16 +116,4 @@ function sendRange() {
 }
 $('#lsmin').onchange = $('#lsmax').onchange = sendRange;
 function applySchema(p) { schema[p.id] = p; showRange(); refresh(p.id); }
-function buildTransport() {
-  const el = $('#tpslots'); if (!ctrl || !ctrl.transport) return;
-  el.innerHTML = '';
-  ctrl.transport_labels.forEach((name, i) => {
-    const s = ctrl.transport[i], armed = ctrl.learn && ctrl.learn[0] === 'transport' && ctrl.learn[1] === i;
-    const b = document.createElement('button');
-    b.className = 'slot' + (armed ? ' armed' : '') + (s ? '' : ' unset');
-    b.textContent = armed ? tr('{name}: Taste drücken ...', {name: tr(name)}) : `${tr(name)}: ${specLabel(s)}`;
-    b.onclick = () => post('/api/ctrl/learn', armed ? {slot: null} : {slot: 'transport', index: i});
-    b.oncontextmenu = e => { e.preventDefault(); post('/api/ctrl/clear', {slot: 'transport', index: i}); };
-    el.appendChild(b);
-  });
-}
+hook('param', id => { if (loop && (id.startsWith('looper.') || id === 'arp.on')) { drawLoopSettings(); drawLooper(); } });

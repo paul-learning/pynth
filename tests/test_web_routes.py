@@ -10,6 +10,7 @@ from pynth.app import build_web
 from pynth.controller import Controller
 from pynth.engine import Engine
 from pynth.midi import MidiManager
+from pynth.midimap import MidiMap
 from pynth.params import ParamStore
 from pynth.presets import PresetStore
 from pynth.web import serve
@@ -55,7 +56,7 @@ def server(tmp_path_factory):
     params = ParamStore()
     engine = Engine(params, 44100)
     ctl = Controller(params, tmp / "controller.json")
-    midi = MidiManager(engine, params, tmp / "midi_map.json", ctl)
+    midi = MidiManager(engine, params.bus, MidiMap(params, tmp / "midi_map.json", ctl), ctl)
     app = build_web(params.bus, params, engine, PresetStore(tmp / "presets"), midi, ctl, {"audio": "aus"},
                     tmp / "pin.json", web_dir=tmp)
     httpd = serve(app, "127.0.0.1", 0)
@@ -86,9 +87,9 @@ def test_route_effects(server):
     status, body = post(base + "/api/preset/rename", {"from": "Neu", "to": "Neuer"})
     assert body == {"ok": True, "name": "Neuer"} and app.params.preset_name == "Neuer"
     post(base + "/api/midi/learn", {"id": "lfo.rate"})
-    assert app.midi.learn_target == "lfo.rate"
+    assert app.midi.map.learn_target == "lfo.rate"
     post(base + "/api/ctrl/learn", {"slot": "knob", "index": 1})
-    assert app.midi.learn_target is None and app.controller.learn_slot == ("knob", 1)
+    assert app.midi.map.learn_target is None and app.controller.learn_slot == ("knob", 1)
     post(base + "/api/midi/learn", {"id": "lfo.rate"})
     assert app.controller.learn_slot is None
     post(base + "/api/midi/learn", {"id": None})

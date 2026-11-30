@@ -1,4 +1,4 @@
-// Controller-Baenke, Pads, Mod-Rad
+// Controller-Baenke, Pads, Mod-Rad, Looper-Tasten anlernen
 // Klassisches Skript (kein Modul): alle Dateien teilen sich einen globalen Bereich,
 // Reihenfolge siehe index.html.
 // --- Controller-Baenke ---
@@ -46,8 +46,8 @@ function buildCtrl() {
     kb.appendChild(d);
   });
   refreshKnobVals();
-  buildLive();
   buildTransport();
+  emit('ctrl');
   const slots = (el, kind, list) => { el.innerHTML = `<span>${kind === 'knob' ? 'Knobs' : 'Pads'}:</span>`;
     list.forEach((s, i) => { const b = document.createElement('button');
       const armed = ctrl.learn && ctrl.learn[0] === kind && ctrl.learn[1] === i;
@@ -83,3 +83,24 @@ function buildCtrl() {
     if (k >= 0) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'K' + (k + 1); lab.appendChild(b); }
   }
 }
+function refreshKnobVals() {
+  for (const el of document.querySelectorAll('#knobs .kv')) {
+    const pid = el.dataset.pid; el.textContent = pid && schema[pid] ? fmt(schema[pid], values[pid]) : '';
+  }
+}
+// Looper-Tasten am Controller anlernen (Record/Stop/Play/Takt +/-)
+function buildTransport() {
+  const el = $('#tpslots'); if (!ctrl || !ctrl.transport) return;
+  el.innerHTML = '';
+  ctrl.transport_labels.forEach((name, i) => {
+    const s = ctrl.transport[i], armed = ctrl.learn && ctrl.learn[0] === 'transport' && ctrl.learn[1] === i;
+    const b = document.createElement('button');
+    b.className = 'slot' + (armed ? ' armed' : '') + (s ? '' : ' unset');
+    b.textContent = armed ? tr('{name}: Taste drücken ...', {name: tr(name)}) : `${tr(name)}: ${specLabel(s)}`;
+    b.onclick = () => post('/api/ctrl/learn', armed ? {slot: null} : {slot: 'transport', index: i});
+    b.oncontextmenu = e => { e.preventDefault(); post('/api/ctrl/clear', {slot: 'transport', index: i}); };
+    el.appendChild(b);
+  });
+}
+hook('build', buildCtrl);
+hook('param', id => { if (ctrl && ctrl.banks[ctrl.bank].params.includes(id)) refreshKnobVals(); });
