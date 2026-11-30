@@ -45,8 +45,11 @@ Polyphoner Subtraktiv-Synth in Python (numpy + kleiner C-Kern), spielbar per MID
   hochdreht (0 = aus, 1 = Mix 0,6 / Feedback 0,85). Alte Presets, `state.json`,
   MIDI-Map und Controller-Bänke mit „Delay Mix“ werden beim Laden übernommen.
 * **Web-Stack**: nur Python-Standardbibliothek (`http.server` + Server-Sent Events),
-  eine HTML-Datei mit Vanilla-JS. Nichts zu installieren, kaum RAM. Dreht man einen
-  MIDI-Knopf, bewegt sich der Slider im Browser mit.
+  `web/index.html` mit `app.css` und Vanilla-JS in `web/js/` (ohne Build). Nichts zu
+  installieren, kaum RAM. Dreht man einen MIDI-Knopf, bewegt sich der Slider im Browser mit.
+* **Sprache**: die Web-UI startet auf Englisch, Umschalter DE/EN oben in der Kopfzeile (merkt
+  sich der Browser). Gespeicherte Werte sind sprachneutral (`off`/`on`), Presets und
+  `state.json` gelten also in beiden Sprachen.
 * **Presets**: JSON, verschachtelt nach Gruppe. Start-Presets in `presets/` (Repo), eigene in `~/pynth-data/presets/`. Fehlende Werte → Default.
   Ältere Formate werden beim Laden übersetzt (Mistral-Format und Pynth 0.1, z.B.
   `osc1.level` → `mix.osc1`); auch alte `midi_map.json`-Einträge werden umgeschrieben.
@@ -85,7 +88,10 @@ Presets werden aus dem Repo verschoben, überschriebene Start-Presets als eigene
 gelöschte ausgeblendet, danach stellt Git die Start-Presets im Repo wieder her (Log: `Umzug:`).
 Fehlen die Dateien, startet Pynth mit leerem Mapping bzw. Defaults.
 
-Dann im Browser: **http://pynth.local:8080** (oder http://192.168.178.148:8080).
+Dann im Browser: **http://pynth.local:8080**, nach `install-wifi.sh` auch ohne `:8080`
+(**http://pynth.local**). Im Hotspot: **http://pynth.home** bzw. http://10.42.0.1 (siehe WLAN).
+Klappt der Name nicht, die IP-Adresse nehmen: sie steht in der Web-UI unter **System**
+(„Adresse: …“, mit LAN/WLAN/Hotspot), sonst am Pi `hostname -I`.
 Ohne Keyboard spielen: Klaviatur unten oder Computertastatur (A W S E D F T G Z H U J K O L).
 
 Nützliche Optionen:
@@ -229,6 +235,8 @@ Alle Bänke starten leer und werden selbst belegt:
   Auf dem iPhone geht das nicht, dort in Safari „Teilen → Zum Home-Bildschirm“: vom Home-Bildschirm
   gestartet läuft Pynth ohne Browser-Leisten. (Unter Android legt Chrome über http nur eine
   Verknüpfung an, die im Browser öffnet; dort also besser „⛶“ nehmen.)
+  Solange die Live-Ansicht so maximiert ist, bleibt das Display an (Wake-Lock bzw. über http
+  ein stilles Video in Schleife); in der Detail-Ansicht geht es wie gewohnt aus.
 * **Bänke benennen**: unter den Bank-Tasten in „Controller-Knobs“ (z.B. „Filter“, „FX“); der Name
   steht dann in der Bank-Anzeige und groß in der Live-Ansicht.
 * **Mod-Rad** (CC 1) steuert standardmäßig die LFO-Tiefe, umstellbar in der Web-UI.
@@ -296,7 +304,8 @@ Update `deploy/pynth-wifi`, das Installationsskript einfach erneut ausführen.
 
 ## Ausschalten, Neustart und Update aus der Web-UI
 
-In der Detail-Ansicht unter **System**: „⏻ Ausschalten“ sichert den aktuellen Sound, schaltet alle
+In der Detail-Ansicht unter **System** stehen der laufende Stand (Commit, Datum, PR) und die
+IP-Adressen des Pi. „⏻ Ausschalten“ sichert den aktuellen Sound, schaltet alle
 Noten aus und fährt den Pi sauber herunter (statt Stecker ziehen, schont die SD-Karte). Wenn die
 grüne LED aus ist (ca. 20 s), Stecker ziehen. „Pi neu starten“ geht genauso, die Seite lädt danach
 von selbst neu.
@@ -437,10 +446,12 @@ Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
 ## Dateien
 
 ```
+pynth/__main__.py Kommandozeile (Optionen, --bench, --render, --midi-monitor), ruft app.py
 pynth/app.py      baut alles zusammen und verdrahtet es (einziger Ort dafür), Hauptschleife
-pynth/params.py   Parametermodell
+pynth/params.py   Parametermodell (einzige Quelle für Regler, IDs, Bereiche, Umbenennungen)
 pynth/events.py   Event-Bus für Live-Meldungen an die Browser, alle Event-Namen
 pynth/dsp.py      LFO, IIR-Filter, Delay-/Comb-/Allpass-Linien, Hall
+pynth/fast.py     übersetzt pynth/_kernel.c (C-Kern) nach pynth/_build/ und lädt ihn per ctypes
 pynth/engine.py   Ablauf pro Block: Events, LFO, Noise, Filter, Limiter
 pynth/voices.py   Stimmen: Zuteilung, Hüllkurve, Analog-Drift, C-Kern-Aufruf
 pynth/fx.py       Wärme, Lautstärke, Delay, Hall, Metronom
@@ -449,14 +460,19 @@ pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)
 pynth/loopfile.py Looper-Schleife in loop.json sichern und beim Start laden
-pynth/web.py      HTTP-API + SSE
+pynth/web.py      HTTP-API + SSE, liefert web/ aus
+pynth/i18n.py     englische Texte der Web-UI (als /js/texts.js)
+pynth/storage.py  stromausfallsicheres Speichern (Temp-Datei, .bak, backups/)
+pynth/diag.py     Diagnose (Python-Verzögerung, Drosselung, Verbindungen)
 pynth/leds.py     Status-LED (startet / spielbereit / Fehler)
-pynth/system.py   Ausschalten / Neustart (sudo-Regel: deploy/install-system.sh)
+pynth/system.py   Ausschalten / Neustart / Update, Stand und IP-Adressen (sudo-Regel: deploy/install-system.sh)
 pynth/wifi.py     WLAN-Status, Scan, Verbinden (für die Web-UI)
 deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richtet alles ein
+deploy/update_guard.py Rückweg nach kaputtem Update (läuft vor jedem Start)
 pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
 pynth/datadir.py  Ordner für Nutzerdaten (~/pynth-data), einmaliger Umzug aus dem Repo
-tests/            pytest: Looper, Controller, Presets, Speichern, Web-Schutz, Golden-Render
+tests/            pytest (siehe Tests)
+docs/reviews/     Wartbarkeits-Checks (Reports und Refactoring-Plan)
 web/index.html    Web-UI: Seite (Markup), app.css, js/*.js (klassische Skripte, ohne Build)
 presets/*.json    6 Start-Presets
 ```
@@ -464,14 +480,16 @@ presets/*.json    6 Start-Presets
 ## Tests
 
 ```bash
-pip install numpy pytest
+pip install -r requirements-dev.txt     # numpy + pytest, mehr braucht es nicht
 python -m pytest -q
 ```
 
 Läuft ohne Soundkarte und MIDI, auch auf GitHub bei jedem PR (`.github/workflows/tests.yml`).
 Abgedeckt: Looper-Szenarien (Aufnahme, Overdub, Quantisierung, Takte, Pedal, keine hängenden
-Noten), Controller-Learn und Soft-Takeover, Presets und alte Formate, stromausfallsicheres
-Speichern, Umzug der Nutzerdaten, Schutz der Web-API, und ein **Golden-Render**: ein fester
+Noten), Looper-Datei, Arpeggiator, Stimmen (Mono/Legato/Glide), Controller-Learn und
+Soft-Takeover, Presets und alte Formate, stromausfallsicheres Speichern, Umzug der Nutzerdaten,
+Web-API (Schutz, Routen, Keep-Alive), Web-JS, Übersetzungen, WLAN, Update-Rückweg, Threads
+und Locks, C-Kern, und ein **Golden-Render**: ein fester
 Demo-Klang, dessen Lautheitsverlauf sich nicht ändern darf. Klang absichtlich geändert:
 `PYNTH_UPDATE_GOLDEN=1 python -m pytest tests/test_engine.py` und die neue
 `tests/golden_render.json` mit committen.

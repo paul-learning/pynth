@@ -1,0 +1,4 @@
+# Fuer die Tests (lokal und CI): python -m pytest -q
+# Ohne Soundkarte und MIDI, darum nur numpy + pytest.
+numpy>=1.24,<3
+pytest>=7,<10
