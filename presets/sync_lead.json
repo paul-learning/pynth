@@ -1,0 +1,58 @@
+{
+  "name": "Sync Lead",
+  "osc1": {
+    "wave": "saw",
+    "octave": 0
+  },
+  "osc2": {
+    "wave": "saw",
+    "octave": 1,
+    "detune": -9.0
+  },
+  "bend": {
+    "range": 2
+  },
+  "noise": {
+    "type": "white"
+  },
+  "voice": {
+    "mode": "mono",
+    "legato": "on"
+  },
+  "glide": {
+    "time": 0.12
+  },
+  "mix": {
+    "osc1": 0.55,
+    "osc2": 0.45,
+    "noise": 0.0
+  },
+  "master": {
+    "volume": 0.6
+  },
+  "env": {
+    "attack": 0.005,
+    "decay": 0.4,
+    "sustain": 0.7,
+    "release": 0.25
+  },
+  "filter": {
+    "cutoff": 1200.0,
+    "resonance": 0.55,
+    "drive": 0.3,
+    "env_amount": 0.4
+  },
+  "lfo": {
+    "wave": "sine",
+    "target": "pitch",
+    "rate": 5.5,
+    "depth": 0.1
+  },
+  "fx": {
+    "delay": 0.3,
+    "delay_time": 0.33,
+    "reverb_mix": 0.15,
+    "reverb_size": 0.6,
+    "analog": 0.5
+  }
+}

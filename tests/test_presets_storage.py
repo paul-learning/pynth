@@ -38,10 +38,22 @@ def test_builtin_presets_load(tmp_path):
     root = Path(__file__).resolve().parent.parent
     store = PresetStore(tmp_path / "presets", builtin=root / "presets")
     names = store.list()
-    assert names[0] == "Init" and len(names) == 6
+    assert names[0] == "Init" and len(names) == 13
     ps = ParamStore()
     for n in names:
         ps.load_flat(store.load(n), n)                   # alle Start-Presets laden ohne Fehler
+
+
+def test_builtin_presets_nur_gueltige_werte():
+    """Tippfehler in einem Start-Preset fielen sonst still auf den Default zurueck."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    params = {p.id: p for p in PARAMS}
+    for f in sorted((root / "presets").glob("*.json")):
+        flat = flatten(json.loads(f.read_text()))
+        for pid, v in flat.items():
+            assert pid in params, f"{f.name}: {pid}"
+            assert params[pid].clamp(v) == v, f"{f.name}: {pid}={v}"
 
 
 def test_user_preset_shadows_and_delete_hides(tmp_path):

@@ -1,0 +1,58 @@
+{
+  "name": "Arp Sequence",
+  "osc1": {
+    "wave": "saw",
+    "octave": 0
+  },
+  "osc2": {
+    "wave": "square",
+    "octave": -1,
+    "detune": 4.0
+  },
+  "bend": {
+    "range": 2
+  },
+  "noise": {
+    "type": "white"
+  },
+  "voice": {
+    "mode": "poly",
+    "legato": "on"
+  },
+  "glide": {
+    "time": 0.0
+  },
+  "mix": {
+    "osc1": 0.6,
+    "osc2": 0.35,
+    "noise": 0.0
+  },
+  "master": {
+    "volume": 0.65
+  },
+  "env": {
+    "attack": 0.002,
+    "decay": 0.18,
+    "sustain": 0.0,
+    "release": 0.15
+  },
+  "filter": {
+    "cutoff": 600.0,
+    "resonance": 0.5,
+    "drive": 0.15,
+    "env_amount": 0.55
+  },
+  "lfo": {
+    "wave": "sine",
+    "target": "off",
+    "rate": 2.0,
+    "depth": 0.0
+  },
+  "fx": {
+    "delay": 0.4,
+    "delay_time": 0.375,
+    "reverb_mix": 0.2,
+    "reverb_size": 0.6,
+    "analog": 0.5
+  }
+}

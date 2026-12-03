@@ -1,0 +1,58 @@
+{
+  "name": "Strings",
+  "osc1": {
+    "wave": "saw",
+    "octave": 0
+  },
+  "osc2": {
+    "wave": "saw",
+    "octave": 0,
+    "detune": 12.0
+  },
+  "bend": {
+    "range": 2
+  },
+  "noise": {
+    "type": "white"
+  },
+  "voice": {
+    "mode": "poly",
+    "legato": "on"
+  },
+  "glide": {
+    "time": 0.0
+  },
+  "mix": {
+    "osc1": 0.5,
+    "osc2": 0.5,
+    "noise": 0.0
+  },
+  "master": {
+    "volume": 0.6
+  },
+  "env": {
+    "attack": 0.6,
+    "decay": 1.0,
+    "sustain": 0.85,
+    "release": 1.5
+  },
+  "filter": {
+    "cutoff": 3000.0,
+    "resonance": 0.1,
+    "drive": 0.0,
+    "env_amount": 0.0
+  },
+  "lfo": {
+    "wave": "triangle",
+    "target": "pitch",
+    "rate": 4.5,
+    "depth": 0.04
+  },
+  "fx": {
+    "delay": 0.0,
+    "delay_time": 0.35,
+    "reverb_mix": 0.45,
+    "reverb_size": 0.85,
+    "analog": 0.7
+  }
+}
