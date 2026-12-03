@@ -468,8 +468,8 @@ EN = {
     # --- Aufnahme (recorder.py, web/js/rec.js) ---
     "Mehrspur-Aufnahme starten/stoppen: eine WAV-Datei für den Synth und je eine für jeden Eingang der Karte":
         "Start/stop multitrack recording: one WAV file for the synth and one for each input of the card",
-    "⏺ Aufnahme": "⏺ Record",
-    "Aufnahme": "Record",
+    "⏺ Aufnahme": "⏺ Rec tracks",
+    "Aufnahme": "Rec tracks",
     "Aufnahmen": "Recordings",
     "Nimmt jede Spur einzeln als WAV auf (24 Bit): den Synth und jeden Eingang der Karte (z.B. Drum Machine an der "
     "Scarlett), egal ob er mitgehört wird. Laden als ZIP pro Sitzung oder einzeln, danach löschen, damit die Karte "
