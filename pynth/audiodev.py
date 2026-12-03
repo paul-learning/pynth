@@ -1,0 +1,180 @@
+"""Audio-Ausgang waehlen: Soundkarten auflisten, per Name merken, im Betrieb umschalten.
+
+Gemerkt wird der Name ohne Kartennummer ("Scarlett 4i4 USB: Audio"), denn die Nummer
+(hw:3,0) wechselt je nach Steckreihenfolge. Die Wahl steht in audio.json im Nutzerdaten-Ordner.
+
+"auto" (Standard): die erste externe Karte (USB, DAC-HAT), sonst der Systemstandard wie bisher.
+Eingebaut sind bcm2835 (Kopfhoerer-Buchse) und HDMI, die zaehlen nicht als extern.
+
+Kanaele: manche Karten nehmen nur ihre volle Kanalzahl an (die Scarlett 4i4 hat 4 Ausgaenge).
+Darum der Reihe nach: --channels, dann 2, dann alle Ausgaenge der Karte; das Signal liegt
+auf allen Kanaelen (bei der 4i4 also auch auf 1/2 und dem Kopfhoerer).
+
+Threads: select/rescan kommen aus HTTP-Threads, start/close aus der Hauptschleife -> _lock.
+Der Audio-Callback selbst bleibt davon unberuehrt (#65).
+"""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from pathlib import Path
+
+from .i18n import Msg
+from .storage import load_json, save_json
+
+log = logging.getLogger("pynth.audio")
+
+AUTO = "auto"
+BUILTIN = ("bcm2835", "hdmi")          # eingebaute Ausgaenge: nur, wenn nichts anderes da ist
+_HW = re.compile(r"\s*\(hw:\d+,\d+\)\s*$")
+
+
+def base_name(name: str) -> str:
+    """'Scarlett 4i4 USB: Audio (hw:3,0)' -> 'Scarlett 4i4 USB: Audio' (ohne Kartennummer)."""
+    return _HW.sub("", name).strip()
+
+
+def outputs(devices) -> list[tuple[int, dict]]:
+    """Echte Ausgaenge (ALSA hw-Geraete) aus sd.query_devices(): [(index, geraet)]."""
+    return [(i, d) for i, d in enumerate(devices)
+            if d.get("max_output_channels", 0) > 0 and _HW.search(d.get("name", ""))]
+
+
+def is_builtin(name: str) -> bool:
+    return any(b in name.lower() for b in BUILTIN)
+
+
+def pick(devices, choice: str | None) -> int | None:
+    """Index des Geraets fuer die Wahl; None = Systemstandard.
+    Wahl: genauer Name, sonst Teil des Namens (z.B. 'Scarlett'); fehlt das Geraet: wie auto."""
+    outs = outputs(devices)
+    if choice and choice != AUTO:
+        c = choice.strip().lower()
+        if c.isdigit() and any(i == int(c) for i, _ in outs):     # alter Stil: --device 1
+            return int(c)
+        for exact in (True, False):
+            for i, d in outs:
+                n = base_name(d["name"]).lower()
+                if (n == c) if exact else (c in n):
+                    return i
+    for i, d in outs:
+        if not is_builtin(d["name"]):
+            return i
+    return None
+
+
+def channel_options(requested: int, max_out: int) -> list[int]:
+    """Kanalzahlen zum Ausprobieren, z.B. (1, 4) -> [1, 2, 4]."""
+    res = []
+    for c in (requested, 2, max_out):
+        if 1 <= c <= max(max_out, 1) and c not in res:
+            res.append(c)
+    return res
+
+
+class AudioOut:
+    """Haelt den sounddevice-Stream und oeffnet ihn bei einer neuen Wahl neu.
+
+    open_stream(device, channels) -> Stream (gestartet), wirft bei Fehler.
+    query() -> Geraeteliste wie sd.query_devices(); rescan() liest die Karten neu (nur ohne offenen Stream)."""
+
+    def __init__(self, file: Path, open_stream, query, rescan, audio_info: dict, channels: int = 1,
+                 device_arg: str | None = None):
+        self.file = Path(file)
+        self._open_stream, self._query, self._rescan = open_stream, query, rescan
+        self.audio_info = audio_info
+        self.channels = channels
+        st = load_json(self.file)
+        saved = st.get("device") if isinstance(st, dict) else None
+        self.choice = str(saved) if saved else (device_arg or AUTO)
+        self.stream = None
+        self.devices: list = []
+        self.error: Msg | None = None
+        self._lock = threading.Lock()
+
+    # --- Ablauf ---
+    def start(self):
+        with self._lock:
+            if not self._reopen(rescan=False):
+                raise RuntimeError("Audio konnte nicht starten")
+
+    def close(self):
+        with self._lock:
+            self._close()
+
+    def select(self, choice: str) -> dict:
+        choice = str(choice or AUTO).strip() or AUTO
+        with self._lock:
+            self.choice = choice
+            save_json(self.file, {"device": choice})
+            self._reopen(rescan=True)
+            return self._info()
+
+    def rescan(self) -> dict:
+        """Karten neu suchen (z.B. Scarlett erst nach dem Start eingesteckt). Kurz still."""
+        with self._lock:
+            self._reopen(rescan=True)
+            return self._info()
+
+    def info(self) -> dict:
+        with self._lock:
+            return self._info()
+
+    # --- intern, nur mit _lock ---
+    def _close(self):
+        if self.stream is not None:
+            s, self.stream = self.stream, None
+            try:
+                s.stop()
+                s.close()
+            except Exception:              # noqa: BLE001 - z.B. Karte schon abgezogen
+                log.exception("Audio-Stream schliessen")
+
+    def _reopen(self, rescan: bool) -> bool:
+        self._close()
+        if rescan:
+            try:
+                self._rescan()
+            except Exception:              # noqa: BLE001 - dann eben die alte Liste
+                log.exception("Soundkarten neu suchen")
+        self.devices = list(self._query())
+        idx = pick(self.devices, self.choice)
+        self.error = None
+        tries = [idx] if idx is None else [idx, None]       # Fallback: Systemstandard
+        for dev in tries:
+            maxc = self.devices[dev]["max_output_channels"] if dev is not None else 2
+            for ch in channel_options(self.channels, maxc):
+                try:
+                    self.stream = self._open_stream(dev, ch)
+                except Exception as e:     # noqa: BLE001 - naechste Kanalzahl / Systemstandard
+                    log.warning("Audio-Geraet %s mit %d Kanaelen geht nicht: %s",
+                                dev if dev is None else self.devices[dev]["name"], ch, e)
+                    continue
+                real = dev if dev is not None else getattr(self.stream, "device", None)
+                name = (self.devices[real]["name"] if isinstance(real, int) and 0 <= real < len(self.devices)
+                        else "Systemstandard")
+                self.audio_info["audio"] = name
+                self.audio_info["channels"] = ch
+                self.audio_info["latency_ms"] = round(self.stream.latency * 1000)
+                if dev != idx:
+                    self.error = Msg("{name} geht nicht, spiele über den Systemstandard",
+                                     name=base_name(self.devices[idx]["name"]))
+                log.info("Audio laeuft: %s, %d Kanaele, Ausgabe-Latenz %.0f ms",
+                         name, ch, self.stream.latency * 1000)
+                return True
+        self.audio_info["audio"] = "aus"
+        self.error = Msg("Kein Audio-Ausgang geht")
+        return False
+
+    def _info(self) -> dict:
+        auto = pick(self.devices, AUTO)
+        return {
+            "choice": self.choice,
+            "current": base_name(str(self.audio_info.get("audio") or "")) or None,
+            "channels": self.audio_info.get("channels"),
+            "auto": base_name(self.devices[auto]["name"]) if auto is not None else None,
+            "devices": [{"name": base_name(d["name"]), "builtin": is_builtin(d["name"]),
+                         "channels": d["max_output_channels"]} for _, d in outputs(self.devices)],
+            "error": self.error,
+        }
