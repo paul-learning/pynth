@@ -417,6 +417,13 @@ Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
   des Reglers ist in der Looper-Karte einstellbar („BPM-Regler von … bis …“, 30–300, Standard
   60–180: am Knob etwa 1 BPM pro Schritt) und wird in `state.json` gespeichert. Ein Knob, der
   vorher auf dem alten „Tempo“ (×) lag, steuert jetzt BPM.
+* **Sync mit MIDI-Clock** (Looper → Sync: intern / MIDI-Clock): Tempo kommt von einer
+  Drum-Machine o.ä., die MIDI-Clock schickt (z.B. an den MIDI-In der Soundkarte; pynth hört auf
+  allen MIDI-Eingängen). Das Tempo wird über zwei Schläge geglättet, der BPM-Regler zeigt es
+  gerundet. Start/Continue der Drum-Machine = Looper Play, Stop = Looper Stop. Der Looper bleibt
+  im Takt: der Vorzähler endet auf der nächsten Eins der Drum-Machine, Play springt an die
+  passende Stelle im Takt, kleine Abweichungen werden sanft nachgezogen. Kommt keine Clock
+  mehr, läuft er mit dem BPM-Regler weiter.
 * **Click** (Metronom): Klick auf jeden Schlag, die Eins höher und lauter. An/Aus und Lautstärke
   im Bereich „Looper“, beides per „L“ auf einen Knob legbar. Der Vorzähler klickt immer.
 * **Quantisierung** (aus / 1/4 / 1/8 / 1/16) wirkt auf die ganze Schleife, auch auf schon

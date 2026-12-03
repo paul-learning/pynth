@@ -155,6 +155,9 @@ def build(args) -> App:
         midi = MidiManager(engine, bus, midimap, controller)
         midimap.on_change = midi.announce              # Belegung/Learn geaendert: Web-UI
         controller.on_learned = midimap.forget_spec    # als Knob gelernt: alte Direkt-Belegung weg
+        from .midiclock import MidiClock
+        engine.clock = MidiClock(params, engine.looper_cmd)    # Looper-Takt von der Drum-Machine
+        midi.on_clock = engine.clock.message
 
     audio_info = {"samplerate": args.samplerate, "blocksize": args.blocksize,
                   "latency_ms": round(args.blocksize / args.samplerate * 1000), "audio": "aus"}

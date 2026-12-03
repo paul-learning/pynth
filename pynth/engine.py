@@ -76,6 +76,7 @@ class Engine:
         self.looper = Looper(samplerate)       # Meldungen an die Web-UI: LooperReporter (app.py)
         self.metronome = fx.Metronome(samplerate)
         self.arp = Arp(samplerate, seed)
+        self.clock = None                      # MidiClock (app.py): Takt von aussen bei looper.sync = "midi"
         self.stats = {"load": 0.0, "voices": 0, "peak": 0.0, "blocks": 0, "underruns": 0,
                       "load_max": 0.0}
 
@@ -162,6 +163,10 @@ class Engine:
             self.looper.capture(kind, note, vel)
             self._apply(kind, note, vel, p)
         self._handle_events(p)
+        if self.clock is not None and p.get("looper.sync") == "midi":
+            c = self.clock.now(time.monotonic())
+            if c:                                       # Tempo (und Stelle im Takt) von der Clock
+                p["looper.bpm"] = self.looper.follow(*c)
         bpm = p.get("looper.bpm", 120.0)
         arp_ev = self.arp.tick(n, p, self.looper.pos if self.looper.state in RUNNING else None)
         for off, kind, note, vel in arp_ev:             # Looper nimmt die Arp-Noten auf (wie live)

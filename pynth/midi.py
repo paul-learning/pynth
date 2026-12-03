@@ -3,6 +3,7 @@
 - Neue Geraete werden alle paar Sekunden automatisch erkannt (Hotplug).
 - Reihenfolge je CC: Controller (Knob-Baenke, Pads, Mod-Rad, controller.py), dann die
   Direkt-Belegung samt Learn (midimap.py), dann fest CC 64 = Sustain, CC 123 = All Notes Off.
+- MIDI-Clock, Start/Stop/Continue gehen an on_clock (midiclock.py, Looper-Sync).
 - MIDI-Monitor (rohe Nachrichten) und "zuletzt"-Anzeige fuer die Web-UI.
 """
 from __future__ import annotations
@@ -19,7 +20,8 @@ from .i18n import Msg
 log = logging.getLogger("pynth.midi")
 
 IGNORE_PORTS = ("Midi Through", "RtMidi")
-SKIP_TYPES = ("clock", "active_sensing")
+SKIP_TYPES = ("active_sensing",)
+CLOCK_TYPES = ("clock", "start", "stop", "continue", "songpos")   # -> on_clock (midiclock.py)
 CONTINUOUS = ("control_change", "pitchwheel", "aftertouch", "polytouch")   # im Monitor gedrosselt
 # MIDI Machine Control (Sysex F0 7F <id> 06 <cmd> F7), senden viele Transport-Tasten ab Werk.
 # Vor (Fast Forward) / Zurueck (Rewind) = Looper-Takt dazu / weg.
@@ -32,6 +34,7 @@ class MidiManager:
         self.bus = bus
         self.map = midimap                           # Direkt-Belegung + Learn (midimap.py)
         self.controller = controller
+        self.on_clock = None                         # (Art, Port, Song Position) -> Meldung oder None
         self.ports: dict[str, object] = {}
         self.last_message = ""
         self._last_shown = 0.0
@@ -90,6 +93,13 @@ class MidiManager:
         try:
             t = msg.type
             if t in SKIP_TYPES:
+                return
+            if t in CLOCK_TYPES:                  # Clock 24x pro Viertel: nicht in den Monitor
+                if t != "clock":
+                    self._raw(msg, port)
+                note = self.on_clock and self.on_clock(t, port, getattr(msg, "pos", 0))
+                if note:
+                    self._show(note, hold=2)
                 return
             self._raw(msg, port)
             ctl = self.controller
