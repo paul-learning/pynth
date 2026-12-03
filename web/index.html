@@ -22,6 +22,7 @@
 <script defer src="/js/main.js"></script>
 <script defer src="/js/wifi.js"></script>
 <script defer src="/js/system.js"></script>
+<script defer src="/js/rec.js"></script>
 </head>
 <body>
 <header>
@@ -39,6 +40,7 @@
     <button class="lm" id="lmplay" title="Play">▶</button>
     <div class="lmbox"><div id="lmbar"><div></div></div><span id="lmtxt">Looper leer</span></div>
   </div>
+  <button id="recbtn" title="Mehrspur-Aufnahme starten/stoppen: eine WAV-Datei für den Synth und je eine für jeden Eingang der Karte">⏺ Aufnahme</button>
   <span id="bankpill" title="Aktive Knob-Bank (Pads am Controller schalten um)" hidden></span>
   <div id="status">verbinde ...</div>
   <select id="lang" title="Sprache"><option value="en">EN</option><option value="de">DE</option></select>
@@ -153,6 +155,15 @@
      http://pynth.home (oder http://10.42.0.1) erreichbar. Gespeicherte WLANs sind markiert: antippen und ohne Passwort
      „Verbinden“. Beim Wechsel ins WLAN wird der Hotspot getrennt: Tablet ins gleiche WLAN und http://pynth.local öffnen.
      Klappt es nicht (z.B. falsches Passwort), kommt der Hotspot nach ca. 1–2 Minuten zurück.</p>
+</details>
+<details class="card" id="rec">
+  <summary><h2>Aufnahmen</h2><span id="recsum" class="legend" style="margin:0">...</span></summary>
+  <p class="legend" style="margin-top:0">Nimmt jede Spur einzeln als WAV auf (24 Bit): den Synth und jeden Eingang der Karte
+     (z.B. Drum Machine an der Scarlett), egal ob er mitgehört wird. Laden als ZIP pro Sitzung oder einzeln,
+     danach löschen, damit die Karte frei bleibt.</p>
+  <div class="slots"><button id="recgo">⏺ Aufnahme starten</button><span id="recstate"></span></div>
+  <p id="recmsg" class="legend"></p>
+  <div id="reclist"></div>
 </details>
 <details class="card" id="sys">
   <summary><h2>System</h2><span id="syssum" class="legend" style="margin:0">Ausschalten, Neustart, Update</span></summary>

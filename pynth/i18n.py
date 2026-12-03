@@ -465,6 +465,33 @@ EN = {
     "Kein Audio-Ausgang geht": "No audio output works",
     "Mithören geht mit dieser Karte nicht": "Monitoring does not work with this card",
     "Eingang {n} mithören": "Monitor input {n}",
+    # --- Aufnahme (recorder.py, web/js/rec.js) ---
+    "Mehrspur-Aufnahme starten/stoppen: eine WAV-Datei für den Synth und je eine für jeden Eingang der Karte":
+        "Start/stop multitrack recording: one WAV file for the synth and one for each input of the card",
+    "⏺ Aufnahme": "⏺ Rec tracks",
+    "Aufnahme": "Rec tracks",
+    "Aufnahmen": "Recordings",
+    "Nimmt jede Spur einzeln als WAV auf (24 Bit): den Synth und jeden Eingang der Karte (z.B. Drum Machine an der "
+    "Scarlett), egal ob er mitgehört wird. Laden als ZIP pro Sitzung oder einzeln, danach löschen, damit die Karte "
+    "frei bleibt.":
+        "Records every track as its own WAV file (24 bit): the synth and every input of the card (e.g. a drum "
+        "machine on the Scarlett), whether it is monitored or not. Download one ZIP per session or single files, "
+        "then delete them to keep the card free.",
+    "⏺ Aufnahme starten": "⏺ Start recording",
+    "Aufnahme starten": "Start recording",
+    "Aufnahme stoppen": "Stop recording",
+    "{t}, {n} Spuren": "{t}, {n} tracks",
+    "{free} frei (ca. {h} h Aufnahme)": "{free} free (about {h} h of recording)",
+    "{s} s fehlen in der Aufnahme (Karte zu langsam)": "{s} s missing in the recording (card too slow)",
+    "Noch keine Aufnahmen": "No recordings yet",
+    "läuft ...": "recording ...",
+    "ZIP laden": "Download ZIP",
+    'Aufnahme "{name}" löschen ({size})? Das geht nicht rückgängig.':
+        'Delete recording "{name}" ({size})? This cannot be undone.',
+    "Karte fast voll, Aufnahme gestoppt": "Card almost full, recording stopped",
+    "Aufnahme erreicht 4 GB pro Spur, gestoppt": "Recording reached 4 GB per track, stopped",
+    "Aufnahme abgebrochen: {err}": "Recording aborted: {err}",
+    "Laufende Aufnahme erst stoppen": "Stop the running recording first",
     "{name} geht nicht, spiele über den Systemstandard": "{name} does not work, playing through the system default",
     "Adresse: {list}": "Address: {list}",
     "Adresse: kein Netz": "Address: no network",

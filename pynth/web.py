@@ -41,6 +41,10 @@ GET  /api/audio          Audio-Ausgang: Wahl, aktuelles Geraet, Liste (audiodev.
 POST /api/audio/select {"device": "Scarlett 4i4 USB: Audio"}   "auto" = externe Karte bevorzugen
 POST /api/audio/rescan                                       Soundkarten neu suchen (kurz still)
 POST /api/audio/monitor {"inputs": [0, 1]}                    Eingaenge 1+2 der Karte mithoeren
+GET  /api/rec            Aufnahme: laeuft?, Sitzungen, freier Platz (recorder.py)
+POST /api/rec/start | /api/rec/stop                           Mehrspur-Aufnahme an/aus
+POST /api/rec/delete {"name": "2026-12-03_15-30-00"}          Sitzung loeschen (Platz frei machen)
+GET  /rec/<sitzung>.zip, /rec/<sitzung>/<datei>.wav            Download (ZIP ohne Kompression)
 
 Schutz gegen fremde Webseiten (die Web-UI hat keine Anmeldung):
 - Jede Anfrage muss an einen bekannten Namen gehen (Host-Kopfzeile, siehe host_allowed):
@@ -80,7 +84,7 @@ STATIC = {
 # nach einem Update soll der Browser sofort den neuen Stand laden.
 UI_FILES = {"/app.css": "text/css; charset=utf-8"} | {
     f"/js/{n}.js": "text/javascript; charset=utf-8"
-    for n in ("core", "ctrl", "looper", "live", "main", "wifi", "system")}
+    for n in ("core", "ctrl", "looper", "live", "main", "wifi", "system", "rec")}
 # Uebersetzungen (#40): aus pynth/i18n.py erzeugt, in index.html vor core.js
 TEXTS_JS = "/js/texts.js"
 
@@ -129,7 +133,7 @@ class App:
     """Was die HTTP-Handler brauchen. Gebaut und verdrahtet in app.py (build_web)."""
 
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
-                 wifi, system, updater, diag, allow_hosts=(), audio=None):
+                 wifi, system, updater, diag, allow_hosts=(), audio=None, recorder=None):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
@@ -137,6 +141,7 @@ class App:
         self.audio_info = audio_info
         self.wifi, self.system, self.updater, self.diag = wifi, system, updater, diag
         self.audio = audio                     # AudioOut (audiodev.py) oder None (--no-audio)
+        self.recorder = recorder               # Recorder (recorder.py) oder None
 
     def state(self) -> dict:
         return {
@@ -224,6 +229,8 @@ def make_handler(app: App):
                 self._json(GET[self.path](app))
             elif self.path == "/api/events":
                 self._sse()
+            elif self.path.startswith("/rec/") and app.recorder:
+                self._download(app.recorder.download(self.path))
             else:
                 self._json({"error": "not found"}, 404)
 
@@ -234,6 +241,24 @@ def make_handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def _download(self, dl):
+            """Aufnahme als Datei (recorder.Download). ZIP ohne Laenge: Verbindung danach zu."""
+            if dl is None:
+                return self._json({"error": "not found"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip" if dl.filename.endswith(".zip") else "audio/wav")
+            self.send_header("Content-Disposition", f'attachment; filename="{dl.filename}"')
+            if dl.size is None:
+                self.send_header("Connection", "close")
+                self.close_connection = True
+            else:
+                self.send_header("Content-Length", str(dl.size))
+            self.end_headers()
+            try:
+                dl.write(self.wfile)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
 
         def _sse(self):
             self.send_response(200)
@@ -287,6 +312,7 @@ GET = {
     "/api/diag": lambda a: {**a.diag.snap, "text": a.diag.text()},
     "/api/system": lambda a: {**a.system.status(), **a.updater.status()},
     "/api/audio": lambda a: a.audio.info() if a.audio else {"devices": [], "choice": None},
+    "/api/rec": lambda a: a.recorder.info() if a.recorder else {"sessions": [], "on": False},
 }
 
 
@@ -385,6 +411,9 @@ POST = {
     "/api/audio/select": lambda a, d: _need(a.audio).select(str(d.get("device") or "auto")),
     "/api/audio/rescan": lambda a, d: _need(a.audio).rescan(),
     "/api/audio/monitor": lambda a, d: _need(a.audio).set_monitor(list(d.get("inputs") or [])),
+    "/api/rec/start": lambda a, d: _need(a.recorder).start(),
+    "/api/rec/stop": lambda a, d: _need(a.recorder).stop(),
+    "/api/rec/delete": lambda a, d: _need(a.recorder).delete(str(d.get("name") or "")),
 }
 
 

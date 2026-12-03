@@ -15,6 +15,8 @@ Ausgang, pro Eingang ein Haekchen (gemerkt in audio.json). Dafuer laeuft der Str
 Duplex (Ein- und Ausgang). Die Haekchen aendern nur Monitor.gains, das der Callback pro Block
 einmal liest (kein Lock im Audio-Thread). Latenz: etwa ein Block mehr als der Synth selbst.
 
+Aufnahme (recorder.py): open_inputs() schaltet auf Duplex, auch ohne Haekchen (gains alle 0).
+
 Threads: select/rescan/set_monitor kommen aus HTTP-Threads, start/close aus der Hauptschleife -> _lock.
 Der Audio-Callback selbst bleibt davon unberuehrt (#65).
 """
@@ -114,6 +116,7 @@ class AudioOut:
         self.choice = str(saved) if saved else (device_arg or AUTO)
         mon = st.get("monitor") if isinstance(st, dict) else None
         self.monitored = sorted({int(i) for i in mon if isinstance(i, int)}) if isinstance(mon, list) else []
+        self.want_inputs = False            # Aufnahme braucht die Eingaenge: Duplex auch ohne Mithoeren
         self.monitor: Monitor | None = None
         self.inputs = 0                     # Eingaenge der laufenden Karte
         self.stream = None
@@ -151,12 +154,22 @@ class AudioOut:
         with self._lock:
             self.monitored = enabled
             self._save()
-            want = bool([i for i in enabled if i < self.inputs])
+            want = self.inputs > 0 and (self.want_inputs or any(i < self.inputs for i in enabled))
             if want and self.monitor is not None:
                 self.monitor.set(enabled)          # laeuft schon als Duplex: nur Haekchen
             elif want or self.monitor is not None:
                 self._reopen(rescan=False)
             return self._info()
+
+    def open_inputs(self) -> int:
+        """Aufnahme (recorder.py): Eingaenge der Karte liefern. Laeuft der Stream noch ohne Eingang,
+        einmal als Duplex neu oeffnen (kurz still); danach bleibt er so. -> Zahl der Eingaenge im Stream."""
+        with self._lock:
+            if not self.want_inputs:
+                self.want_inputs = True
+                if self.monitor is None and self.inputs > 0:
+                    self._reopen(rescan=False)
+            return self.monitor.inputs if self.monitor is not None else 0
 
     def info(self) -> dict:
         with self._lock:
@@ -190,7 +203,7 @@ class AudioOut:
         for dev in tries:
             maxc = self.devices[dev]["max_output_channels"] if dev is not None else 2
             n_in = int(self.devices[dev].get("max_input_channels", 0)) if dev is not None else 0
-            want = n_in > 0 and any(i < n_in for i in self.monitored)
+            want = n_in > 0 and (self.want_inputs or any(i < n_in for i in self.monitored))
             monitors = [Monitor(n_in, self.monitored), None] if want else [None]
             for mon, ch in [(m, c) for m in monitors for c in channel_options(self.channels, maxc)]:
                 try:
@@ -212,7 +225,7 @@ class AudioOut:
                 if dev != idx:
                     self.error = Msg("{name} geht nicht, spiele über den Systemstandard",
                                      name=base_name(self.devices[idx]["name"]))
-                elif want and mon is None:
+                elif want and mon is None and self.monitored:
                     self.error = Msg("Mithören geht mit dieser Karte nicht")
                 log.info("Audio laeuft: %s, %d Kanaele, Ausgabe-Latenz %.0f ms",
                          name, ch, lat * 1000)

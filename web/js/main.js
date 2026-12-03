@@ -25,6 +25,7 @@ async function init() {
   es.addEventListener('wifi', e => setWifi(JSON.parse(e.data)));
   es.addEventListener('system', e => showSystem(JSON.parse(e.data)));
   es.addEventListener('update', e => showUpdate(JSON.parse(e.data)));
+  es.addEventListener('recorder', e => setRec(JSON.parse(e.data)));
   let lost = false;
   es.onerror = () => { lost = true; $('#status').textContent = tr('Verbindung weg - versuche neu ...'); };
   es.onopen = () => { if (lost) location.reload(); };   // z.B. nach Neustart/Update: alles frisch laden
