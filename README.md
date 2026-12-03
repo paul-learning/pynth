@@ -165,6 +165,16 @@ Häkchen je Eingang der Karte, gemerkt in `audio.json`. pynth mischt die angehak
 Latenz (512 Samples ≈ 12 ms) und kaum CPU. Ohne Pi, ohne Verzögerung: Direct Monitor bzw. der
 Mixer am Interface selbst.
 
+**Aufnahme (Mehrspur)**: Knopf „⏺ Aufnahme“ in der Kopfzeile (auch in der Live-Ansicht). Pro Spur
+eine WAV-Datei, 24 Bit, Abtastrate des Streams: der Synth (ohne Mithören, aber mit Click, wenn er an
+ist) und jeder Eingang der Karte, ob angehakt oder nicht. Ablage in `~/pynth-data/recordings/<Datum_Zeit>/`.
+Die Karte „Aufnahmen“ unten zeigt den freien Platz, lädt eine Sitzung als ZIP (ohne Kompression)
+oder einzelne Spuren und löscht sie wieder. Der Audio-Thread kopiert nur in einen Ringpuffer
+(30 s), geschrieben wird in einem eigenen Thread; hängt die SD-Karte länger, fehlt ein Stück in der
+Aufnahme, gespielt wird trotzdem. Läuft der Stream noch ohne Eingänge, öffnet der erste Start
+ihn einmal als Ein- und Ausgang neu (kurz still). Unter 512 MB frei stoppt die Aufnahme.
+Platz: Scarlett 4i4 bei 48 kHz = 5 Spuren ≈ 2,6 GB pro Stunde.
+
 ## Latenz
 
 Die Schleifen pro Sample (Oszillatoren, Hüllkurven, Filter, Delay, Hall) laufen in einem

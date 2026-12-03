@@ -26,9 +26,10 @@ STATUS = "status"          # Last, Stimmen, Pegel (jede Sekunde ohne andere Even
 WIFI = "wifi"              # WLAN-Zustand
 SYSTEM = "system"          # Neustart/Herunterfahren
 UPDATE = "update"          # Update-Fortschritt
+RECORDER = "recorder"      # Aufnahme: an/aus, Laufzeit (live), Liste und freier Platz (recorder.py)
 
 NAMES = frozenset({PARAM, VALUES, SCHEMA, PRESETS, MIDI, MIDILAST, MIDIRAW, CONTROLLER,
-                   LOOPER, STATUS, WIFI, SYSTEM, UPDATE})
+                   LOOPER, STATUS, WIFI, SYSTEM, UPDATE, RECORDER})
 
 QUEUE_SIZE = 500
 

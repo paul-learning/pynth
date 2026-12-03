@@ -29,6 +29,7 @@ from .looper import REPORT_INTERVAL, LooperReporter
 from .loopfile import LoopFile
 from .params import ParamStore
 from .presets import PresetStore, flatten, nest
+from .recorder import Recorder
 from .storage import load_json, save_json
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -89,6 +90,7 @@ class App:
     looper_reporter: LooperReporter | None = None    # Looper-Meldungen an die Web-UI (#65)
     audio_report: AudioReport = field(default_factory=AudioReport)   # Fehler im Audio-Callback (#109)
     audio: object = None             # AudioOut (audiodev.py) oder None (--no-audio)
+    recorder: Recorder | None = None     # Mehrspur-Aufnahme (recorder.py)
 
     @property
     def state_file(self) -> Path:
@@ -98,7 +100,9 @@ class App:
         save_state(self.state_file, self.params)
 
     def save_all(self):
-        """Ausschalten/Neustart/Beenden: Regler und Looper-Schleife sichern."""
+        """Ausschalten/Neustart/Beenden: Aufnahme abschliessen, Regler und Looper-Schleife sichern."""
+        if self.recorder:
+            self.recorder.stop()
         self.save_state()
         if self.loop_file:
             self.loop_file.save()
@@ -161,13 +165,16 @@ def build(args) -> App:
 
     audio_info = {"samplerate": args.samplerate, "blocksize": args.blocksize,
                   "latency_ms": round(args.blocksize / args.samplerate * 1000), "audio": "aus"}
-    return App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file,
-               reporter)
+    app = App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file, reporter)
+    app.recorder = Recorder(data / "recordings", args.samplerate,
+                            publish=lambda info: bus.publish(events.RECORDER, info),
+                            inputs=lambda: app.audio.open_inputs() if app.audio else 0)
+    return app
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
               save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT,
-              audio=None):
+              audio=None, recorder=None):
     """Web-UI samt WLAN, System und Diagnose (auch fuer tests/test_web.py)."""
     from .diag import Diag
     from .system import Busy, System
@@ -185,7 +192,7 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
     updater = Updater(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent, busy=busy)
     diag = Diag(engine, subscribers=bus.count)
     return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, updater,
-                  diag, allow_hosts=allow_hosts, audio=audio)
+                  diag, allow_hosts=allow_hosts, audio=audio, recorder=recorder)
 
 
 # ------------------------------ Laufen -------------------------------------
@@ -206,9 +213,11 @@ def make_realtime(prio: int) -> str | None:
         return str(e)
 
 
-def make_callback(engine, channels: int, report: AudioReport, monitor=None):
+def make_callback(engine, channels: int, report: AudioReport, monitor=None, recorder=None):
     """Der sounddevice-Callback (Audio-Thread): rendern, bei Fehler Stille. Kein Log, kein Lock.
-    Mit monitor (audiodev.Monitor) ein Duplex-Callback: die angehakten Eingaenge kommen dazu."""
+    Mit monitor (audiodev.Monitor) ein Duplex-Callback: die angehakten Eingaenge kommen dazu.
+    recorder (recorder.py): Synth und Eingaenge nur in den Ringpuffer kopieren; ein Fehler dort
+    stoppt die Aufnahme, nicht den Ton."""
     rt_pending = [report.rt_prio > 0]
 
     def render(outdata, frames, status, indata=None):
@@ -219,6 +228,11 @@ def make_callback(engine, channels: int, report: AudioReport, monitor=None):
             engine.stats["underruns"] += 1
         try:
             block = engine.render(frames)
+            if recorder is not None and recorder.ring is not None:
+                try:
+                    recorder.push(block, indata)
+                except Exception as e:     # noqa: BLE001 - Aufnahme aus, Spielen geht weiter
+                    recorder.fail(e)
             if indata is not None:
                 gains = monitor.gains      # ein Schnappschuss pro Block
                 if gains.any():
@@ -245,7 +259,7 @@ def start_audio(app: App, log_startup):
     if args.no_audio:
         def dummy_audio():
             while True:
-                engine.render(args.blocksize)
+                app.recorder.push(engine.render(args.blocksize))
                 time.sleep(args.blocksize / args.samplerate)
         threading.Thread(target=dummy_audio, name="dummy-audio", daemon=True).start()
         return
@@ -258,7 +272,7 @@ def start_audio(app: App, log_startup):
         latency = args.latency
 
     def open_stream(device, ch, monitor=None):
-        cb = make_callback(engine, ch, app.audio_report, monitor)
+        cb = make_callback(engine, ch, app.audio_report, monitor, app.recorder)
         common = dict(samplerate=args.samplerate, blocksize=args.blocksize, latency=latency,
                       dtype="float32", callback=cb)
         if monitor is None:
@@ -304,7 +318,7 @@ def run(app: App, led, log_startup):
     from .web import serve
     web = build_web(app.bus, params, app.engine, app.presets, app.midi, app.controller, app.audio_info,
                     app.data / "pin.json", save_state=app.save_all, allow_hosts=args.allow_host,
-                    audio=app.audio)
+                    audio=app.audio, recorder=app.recorder)
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()
@@ -326,6 +340,8 @@ def run(app: App, led, log_startup):
             app.save_state()
         app.loop_file.save()                           # Looper-Schleife, nur wenn geaendert
     log.info("Beende ...")
+    if app.recorder:
+        app.recorder.stop()
     if params.dirty:
         app.save_state()
     app.loop_file.save()
