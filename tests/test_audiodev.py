@@ -9,14 +9,14 @@ ONBOARD = [
     {"name": "sysdefault", "max_output_channels": 128},
     {"name": "default", "max_output_channels": 128},
 ]
-SCARLETT = {"name": "Scarlett 4i4 USB: Audio (hw:3,0)", "max_output_channels": 4}
+SCARLETT = {"name": "Scarlett 4i4 USB: Audio (hw:3,0)", "max_output_channels": 4, "max_input_channels": 4}
 
 
 class FakeStream:
     latency = 0.02
 
-    def __init__(self, device, ch):
-        self.device, self.channels, self.closed = device, ch, False
+    def __init__(self, device, ch, monitor=None):
+        self.device, self.channels, self.monitor, self.closed = device, ch, monitor, False
 
     def stop(self):
         pass
@@ -25,13 +25,13 @@ class FakeStream:
         self.closed = True
 
 
-def make(tmp_path, devices, accept=lambda dev, ch: True, **kw):
+def make(tmp_path, devices, accept=lambda dev, ch, mon: True, **kw):
     opened, scans = [], []
 
-    def open_stream(dev, ch):
-        if not accept(dev, ch):
+    def open_stream(dev, ch, monitor=None):
+        if not accept(dev, ch, monitor):
             raise RuntimeError("Invalid number of channels")
-        s = FakeStream(dev, ch)
+        s = FakeStream(dev, ch, monitor)
         opened.append(s)
         return s
     info = {"audio": "aus"}
@@ -65,7 +65,7 @@ def test_channel_options():
 
 
 def test_scarlett_nur_mit_allen_kanaelen(tmp_path):
-    out, opened, _, info = make(tmp_path, ONBOARD + [SCARLETT], accept=lambda dev, ch: dev != 4 or ch == 4)
+    out, opened, _, info = make(tmp_path, ONBOARD + [SCARLETT], accept=lambda dev, ch, mon: dev != 4 or ch == 4)
     out.start()
     assert (opened[-1].device, opened[-1].channels) == (4, 4)
     assert info["audio"] == SCARLETT["name"] and info["channels"] == 4
@@ -81,20 +81,75 @@ def test_wahl_wird_gemerkt_und_umgeschaltet(tmp_path):
     assert res["choice"] == "bcm2835 Headphones: -" and res["auto"] == "Scarlett 4i4 USB: Audio"
     assert [d["name"] for d in res["devices"]] == ["bcm2835 Headphones: -", "vc4-hdmi: MAI PCM i2s-hifi-0",
                                                    "Scarlett 4i4 USB: Audio"]
-    assert json.loads((tmp_path / "audio.json").read_text()) == {"device": "bcm2835 Headphones: -"}
+    assert json.loads((tmp_path / "audio.json").read_text()) == {"device": "bcm2835 Headphones: -", "monitor": []}
     again, opened2, _, _ = make(tmp_path, ONBOARD + [SCARLETT])     # nach dem Neustart
     again.start()
     assert opened2[-1].device == 0
 
 
 def test_karte_geht_nicht_dann_systemstandard_mit_meldung(tmp_path):
-    out, opened, _, info = make(tmp_path, ONBOARD + [SCARLETT], accept=lambda dev, ch: dev is None)
+    out, opened, _, info = make(tmp_path, ONBOARD + [SCARLETT], accept=lambda dev, ch, mon: dev is None)
     out.start()
     assert opened[-1].device is None
     assert "Scarlett" in str(out.info()["error"])
 
 
 def test_nichts_geht_select_meldet_statt_zu_werfen(tmp_path):
-    out, _, _, info = make(tmp_path, ONBOARD, accept=lambda dev, ch: False)
+    out, _, _, info = make(tmp_path, ONBOARD, accept=lambda dev, ch, mon: False)
     res = out.select("auto")
     assert info["audio"] == "aus" and str(res["error"]) == "Kein Audio-Ausgang geht"
+
+
+def test_mithoeren_je_eingang_gemerkt(tmp_path):
+    out, opened, _, _ = make(tmp_path, ONBOARD + [SCARLETT])
+    out.start()
+    assert opened[-1].monitor is None and out.info()["inputs"] == 4
+    res = out.set_monitor([2, 3])                               # Drum Machine an Eingang 3+4
+    mon = opened[-1].monitor
+    assert opened[-2].closed and mon.inputs == 4 and list(mon.gains) == [0, 0, 1, 1]
+    assert res["monitor"] == [2, 3]
+    n = len(opened)
+    out.set_monitor([3])                                        # laeuft schon als Duplex: nicht neu oeffnen
+    assert len(opened) == n and list(mon.gains) == [0, 0, 0, 1]
+    out.set_monitor([])
+    assert opened[-1].monitor is None and out.info()["monitor"] == []
+    out.set_monitor([0])
+    again, opened2, _, _ = make(tmp_path, ONBOARD + [SCARLETT])  # nach dem Neustart
+    again.start()
+    assert list(opened2[-1].monitor.gains) == [1, 0, 0, 0]
+
+
+def test_mithoeren_geht_nicht_dann_nur_ausgang(tmp_path):
+    out, opened, _, _ = make(tmp_path, ONBOARD + [SCARLETT], accept=lambda dev, ch, mon: mon is None)
+    out.start()
+    res = out.set_monitor([0])
+    assert opened[-1].device == 4 and opened[-1].monitor is None
+    assert str(res["error"]) == "Mithören geht mit dieser Karte nicht"
+
+
+def test_karte_ohne_eingaenge_kein_mithoeren(tmp_path):
+    out, opened, _, _ = make(tmp_path, ONBOARD)
+    out.start()
+    res = out.set_monitor([0, 1])
+    assert opened[-1].monitor is None and res["inputs"] == 0 and res["monitor"] == []
+
+
+def test_duplex_callback_mischt_angehakte_eingaenge():
+    import numpy as np
+    from types import SimpleNamespace
+    from pynth.app import AudioReport, make_callback
+    from pynth.audiodev import Monitor
+
+    class Eng:
+        def render(self, n):
+            return np.full(n, 0.25, dtype=np.float32)
+    mon = Monitor(4, [2])
+    cb = make_callback(Eng(), 2, AudioReport(), mon)
+    indata = np.zeros((8, 4), dtype=np.float32)
+    indata[:, 2], indata[:, 0] = 0.5, 0.9                       # nur Eingang 3 ist angehakt
+    out = np.zeros((8, 2), dtype=np.float32)
+    cb(indata, out, 8, None, SimpleNamespace(output_underflow=False))
+    assert np.allclose(out, 0.75)
+    mon.set([0, 2])
+    cb(indata, out, 8, None, SimpleNamespace(output_underflow=False))
+    assert np.allclose(out, 1.0)                                # begrenzt statt uebersteuert

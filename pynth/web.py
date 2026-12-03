@@ -40,6 +40,7 @@ POST /api/system/update {"pin": "1234"}                  git pull + Pynth neu st
 GET  /api/audio          Audio-Ausgang: Wahl, aktuelles Geraet, Liste (audiodev.py)
 POST /api/audio/select {"device": "Scarlett 4i4 USB: Audio"}   "auto" = externe Karte bevorzugen
 POST /api/audio/rescan                                       Soundkarten neu suchen (kurz still)
+POST /api/audio/monitor {"inputs": [0, 1]}                    Eingaenge 1+2 der Karte mithoeren
 
 Schutz gegen fremde Webseiten (die Web-UI hat keine Anmeldung):
 - Jede Anfrage muss an einen bekannten Namen gehen (Host-Kopfzeile, siehe host_allowed):
@@ -383,6 +384,7 @@ POST = {
     "/api/system/update": lambda a, d: a.updater.update(d.get("pin")),
     "/api/audio/select": lambda a, d: _need(a.audio).select(str(d.get("device") or "auto")),
     "/api/audio/rescan": lambda a, d: _need(a.audio).rescan(),
+    "/api/audio/monitor": lambda a, d: _need(a.audio).set_monitor(list(d.get("inputs") or [])),
 }
 
 

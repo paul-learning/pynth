@@ -10,7 +10,12 @@ Kanaele: manche Karten nehmen nur ihre volle Kanalzahl an (die Scarlett 4i4 hat 
 Darum der Reihe nach: --channels, dann 2, dann alle Ausgaenge der Karte; das Signal liegt
 auf allen Kanaelen (bei der 4i4 also auch auf 1/2 und dem Kopfhoerer).
 
-Threads: select/rescan kommen aus HTTP-Threads, start/close aus der Hauptschleife -> _lock.
+Mithoeren: Eingaenge der gewaehlten Karte (z.B. Drum Machine an der Scarlett) mischt pynth in den
+Ausgang, pro Eingang ein Haekchen (gemerkt in audio.json). Dafuer laeuft der Stream dann als
+Duplex (Ein- und Ausgang). Die Haekchen aendern nur Monitor.gains, das der Callback pro Block
+einmal liest (kein Lock im Audio-Thread). Latenz: etwa ein Block mehr als der Synth selbst.
+
+Threads: select/rescan/set_monitor kommen aus HTTP-Threads, start/close aus der Hauptschleife -> _lock.
 Der Audio-Callback selbst bleibt davon unberuehrt (#65).
 """
 from __future__ import annotations
@@ -19,6 +24,8 @@ import logging
 import re
 import threading
 from pathlib import Path
+
+import numpy as np
 
 from .i18n import Msg
 from .storage import load_json, save_json
@@ -73,10 +80,27 @@ def channel_options(requested: int, max_out: int) -> list[int]:
     return res
 
 
+class Monitor:
+    """Mithoeren: gains[i] = Anteil von Eingang i im Ausgang. Der Audio-Callback liest nur gains."""
+
+    def __init__(self, inputs: int, enabled=()):
+        self.inputs = inputs
+        self.gains = np.zeros(inputs, dtype=np.float32)
+        self.set(enabled)
+
+    def set(self, enabled):
+        g = np.zeros(self.inputs, dtype=np.float32)
+        for i in enabled:
+            if 0 <= i < self.inputs:
+                g[i] = 1.0
+        self.gains = g                      # ein Tausch, der Callback sieht alt oder neu
+
+
 class AudioOut:
     """Haelt den sounddevice-Stream und oeffnet ihn bei einer neuen Wahl neu.
 
-    open_stream(device, channels) -> Stream (gestartet), wirft bei Fehler.
+    open_stream(device, channels, monitor) -> Stream (gestartet), wirft bei Fehler.
+    monitor: None (nur Ausgang) oder Monitor (Duplex mit monitor.inputs Eingaengen).
     query() -> Geraeteliste wie sd.query_devices(); rescan() liest die Karten neu (nur ohne offenen Stream)."""
 
     def __init__(self, file: Path, open_stream, query, rescan, audio_info: dict, channels: int = 1,
@@ -88,6 +112,10 @@ class AudioOut:
         st = load_json(self.file)
         saved = st.get("device") if isinstance(st, dict) else None
         self.choice = str(saved) if saved else (device_arg or AUTO)
+        mon = st.get("monitor") if isinstance(st, dict) else None
+        self.monitored = sorted({int(i) for i in mon if isinstance(i, int)}) if isinstance(mon, list) else []
+        self.monitor: Monitor | None = None
+        self.inputs = 0                     # Eingaenge der laufenden Karte
         self.stream = None
         self.devices: list = []
         self.error: Msg | None = None
@@ -107,7 +135,7 @@ class AudioOut:
         choice = str(choice or AUTO).strip() or AUTO
         with self._lock:
             self.choice = choice
-            save_json(self.file, {"device": choice})
+            self._save()
             self._reopen(rescan=True)
             return self._info()
 
@@ -117,11 +145,27 @@ class AudioOut:
             self._reopen(rescan=True)
             return self._info()
 
+    def set_monitor(self, inputs) -> dict:
+        """Mithoeren: Liste der Eingaenge (0 = Eingang 1). Ein/Aus oeffnet den Stream neu (kurz still)."""
+        enabled = sorted({int(i) for i in inputs if 0 <= int(i) < 64})
+        with self._lock:
+            self.monitored = enabled
+            self._save()
+            want = bool([i for i in enabled if i < self.inputs])
+            if want and self.monitor is not None:
+                self.monitor.set(enabled)          # laeuft schon als Duplex: nur Haekchen
+            elif want or self.monitor is not None:
+                self._reopen(rescan=False)
+            return self._info()
+
     def info(self) -> dict:
         with self._lock:
             return self._info()
 
     # --- intern, nur mit _lock ---
+    def _save(self):
+        save_json(self.file, {"device": self.choice, "monitor": self.monitored})
+
     def _close(self):
         if self.stream is not None:
             s, self.stream = self.stream, None
@@ -142,15 +186,21 @@ class AudioOut:
         idx = pick(self.devices, self.choice)
         self.error = None
         tries = [idx] if idx is None else [idx, None]       # Fallback: Systemstandard
+        self.monitor, self.inputs = None, 0
         for dev in tries:
             maxc = self.devices[dev]["max_output_channels"] if dev is not None else 2
-            for ch in channel_options(self.channels, maxc):
+            n_in = int(self.devices[dev].get("max_input_channels", 0)) if dev is not None else 0
+            want = n_in > 0 and any(i < n_in for i in self.monitored)
+            monitors = [Monitor(n_in, self.monitored), None] if want else [None]
+            for mon, ch in [(m, c) for m in monitors for c in channel_options(self.channels, maxc)]:
                 try:
-                    self.stream = self._open_stream(dev, ch)
-                except Exception as e:     # noqa: BLE001 - naechste Kanalzahl / Systemstandard
-                    log.warning("Audio-Geraet %s mit %d Kanaelen geht nicht: %s",
-                                dev if dev is None else self.devices[dev]["name"], ch, e)
+                    self.stream = self._open_stream(dev, ch, mon)
+                except Exception as e:     # noqa: BLE001 - naechste Kanalzahl / ohne Eingang / Systemstandard
+                    log.warning("Audio-Geraet %s mit %d Kanaelen%s geht nicht: %s",
+                                dev if dev is None else self.devices[dev]["name"], ch,
+                                f" und {mon.inputs} Eingaengen" if mon else "", e)
                     continue
+                self.monitor, self.inputs = mon, n_in
                 real = dev if dev is not None else getattr(self.stream, "device", None)
                 name = (self.devices[real]["name"] if isinstance(real, int) and 0 <= real < len(self.devices)
                         else "Systemstandard")
@@ -160,6 +210,8 @@ class AudioOut:
                 if dev != idx:
                     self.error = Msg("{name} geht nicht, spiele über den Systemstandard",
                                      name=base_name(self.devices[idx]["name"]))
+                elif want and mon is None:
+                    self.error = Msg("Mithören geht mit dieser Karte nicht")
                 log.info("Audio laeuft: %s, %d Kanaele, Ausgabe-Latenz %.0f ms",
                          name, ch, self.stream.latency * 1000)
                 return True
@@ -173,6 +225,8 @@ class AudioOut:
             "choice": self.choice,
             "current": base_name(str(self.audio_info.get("audio") or "")) or None,
             "channels": self.audio_info.get("channels"),
+            "inputs": self.inputs,                       # Eingaenge der laufenden Karte (0 = keine)
+            "monitor": [i for i in self.monitored if i < self.inputs] if self.monitor else [],
             "auto": base_name(self.devices[auto]["name"]) if auto is not None else None,
             "devices": [{"name": base_name(d["name"]), "builtin": is_builtin(d["name"]),
                          "channels": d["max_output_channels"]} for _, d in outputs(self.devices)],
