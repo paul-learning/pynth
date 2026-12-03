@@ -47,7 +47,7 @@ SAME = frozenset({
     "Drive", "Env Amount", "Rate", "Delay", "Analog", "BPM", "Click", "Mix", "LFO", "Filter", "Pitchbend",
     "Record", "● Overdub", "Knob", "Knobs", "Pads", "1/4", "1/8", "1/16", "Looper: Record / Stop / Play",
     "● Rec", "■ Stop", "▶ Play", "EN", "DE", "Hz", "ct", "s",
-    "poly", "mono", "Legato", "Glide", "Arp", "Arpeggiator", "Hold", "1/8 T",
+    "poly", "mono", "Legato", "Glide", "Arp", "Arpeggiator", "Hold", "1/8 T", "Sync", "Start",
 })
 
 EN = {
@@ -219,6 +219,10 @@ EN = {
     "Program Change {p} (Kanal {ch})": "Program change {p} (channel {ch})",
     "CC {cc} (Kanal {ch}) = {v}": "CC {cc} (channel {ch}) = {v}",
     "MMC {name} -> Looper": "MMC {name} -> Looper",      # Name uebersetzen (Takt + -> Bar +)
+    "MIDI-Clock {name} -> Looper": "MIDI clock {name} -> Looper",
+    "Weiter": "Continue",
+    "intern": "internal",
+    "MIDI-Clock": "MIDI clock",
     "Pad {n}": "Pad {n}",
     # --- Regler (params.py) ---
     "Wellenform": "Waveform",

@@ -58,6 +58,9 @@ BEATS_PER_BAR = 4
 MAX_BARS = 32
 COUNT_IN_EARLY = 0.25     # Schlaege: so knapp vor der Eins gespielt zaehlt als "auf der Eins"
 QUANT_GRID = {"off": 0.0, "1/4": 1.0, "1/8": 0.5, "1/16": 0.25}
+SYNC_GAIN = 0.5          # externe Clock: Phasenfehler (Schlaege) -> Tempo-Korrektur (Anteil)
+SYNC_MAX = 0.05          # hoechstens 5 % schneller/langsamer zum Aufholen
+SYNC_SNAP = 0.125        # Schlaege: ab so viel Abstand springen Vorzaehler / frisch gestartetes Play
 REPORT_INTERVAL = 0.02    # s: so spaet kommt ein Looper-Wechsel hoechstens im Browser an (LooperReporter)
 
 STATES = ("empty", "countin", "recording", "stopped", "playing", "overdub")
@@ -89,6 +92,7 @@ class Looper:
         self._sounding: set[int] = set()        # von der Schleife angeschlagen, noch nicht losgelassen
         self._skip: set[int] = set()            # seq: beim naechsten Durchlauf einmal auslassen
         self.rev = 0                            # zaehlt hoch, wenn sich die Schleife aendert (Speichern)
+        self._align = False                     # Play gerade von vorn gestartet (follow darf springen)
 
     @property
     def length(self) -> float:
@@ -102,7 +106,7 @@ class Looper:
     def info(self) -> dict:
         short, text = STATE_TEXT[self.state]
         return {"state": self.state, "pos": round(self.pos, 4), "bars": self.bars,
-                "beats": BEATS_PER_BAR, "bpm": self.bpm, "notes": self.notes(),
+                "beats": BEATS_PER_BAR, "bpm": round(self.bpm, 2), "notes": self.notes(),
                 "running": self.state in RUNNING, "label": short, "text": text}
 
     # ------------------------------ Speichern ------------------------------
@@ -192,6 +196,7 @@ class Looper:
                 self.pos = 0.0
                 self._idx = 0
                 self._skip.clear()
+                self._align = True
                 self._set("playing")
                 return s == "playing"               # Neustart von vorn: alte Noten aus
         elif cmd == "clear":
@@ -288,6 +293,30 @@ class Looper:
                     self._add(lst, max(0.0, pos) if s == "countin" else (pos + d) % L, "off", n, nid=nid)
                 self._sustained.clear()
 
+    # ------------------------------ externe Clock ------------------------------
+    def follow(self, bpm: float, beats: float | None) -> float:
+        """An eine externe Clock haengen (midiclock.py; Audio-Thread, vor tick). beats: Schlaege
+        seit der Eins der Clock, None = Clock steht (dann nur das Tempo). Gleicht die Stelle im
+        Takt ab: der Vorzaehler endet auf der naechsten Eins, ein frisches Play springt an die
+        passende Stelle, sonst wird sanft nachgezogen. Liefert das Tempo fuer diesen Block."""
+        s = self.state
+        if beats is None or s not in RUNNING:
+            return bpm
+        B = BEATS_PER_BAR
+        err = (beats - self.pos + B / 2) % B - B / 2       # -2 .. 2 Schlaege
+        if abs(err) > SYNC_SNAP:
+            if s == "countin":
+                p = self.pos + err
+                self.pos = p - B if p >= 0 else p
+                return bpm
+            if self._align and s == "playing":
+                self._align = False
+                self.pos = err % B                          # pos war 0: nichts klingt schon
+                self._idx = bisect.bisect_left(self._play, (self.pos,))
+                self._set("playing")
+                return bpm
+        return bpm * (1.0 + max(-SYNC_MAX, min(SYNC_MAX, err * SYNC_GAIN)))
+
     # ------------------------------ Abspielen ------------------------------
     def tick(self, n: int, bpm: float = 120.0, bars: int = 4, quantize: str = "off",
              click: bool = False):
@@ -298,6 +327,7 @@ class Looper:
           Clicks [(sample, betont)]: Metronom-Schlaege (immer im Vorzaehler, sonst wenn click)
         """
         self.bpm = max(1.0, float(bpm))
+        self._align = False
         out: list[tuple] = []
         grid = QUANT_GRID.get(quantize, 0.0)
         if grid != self.grid:                       # Raster gedreht: ganze Schleife neu rechnen

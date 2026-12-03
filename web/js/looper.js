@@ -40,7 +40,8 @@ function drawLoopSettings() {
   const n = loopBars(), txt = n === 1 ? tr('1 Takt') : tr('{n} Takte', {n});
   $('#lbarsval').textContent = txt; $('#llbarsv').textContent = txt;
   for (const el of [$('#lbar'), $('#llbar')]) el.style.setProperty('--nb', n);
-  $('#llbpm').textContent = `${Math.round(loopBpm())} BPM`;
+  const sync = values['looper.sync'] === 'midi';   // Tempo kommt von der Drum-Machine
+  $('#llbpm').textContent = `${Math.round(loopBpm())} BPM` + (sync ? ' · ' + tr('MIDI-Clock') : ''); $('#llbpm').classList.toggle('on', sync);
   const click = values['looper.click'] === 'on', q = values['looper.quantize'] || 'off';
   $('#llclick').textContent = tr(click ? 'Click an' : 'Click aus'); $('#llclick').classList.toggle('on', click);
   const arp = values['arp.on'] || 'off';
