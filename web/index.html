@@ -163,6 +163,13 @@
     <button id="sysoff" title="Zustand sichern und den Pi sauber herunterfahren (statt Stecker ziehen)">⏻ Ausschalten</button>
     <button id="sysreboot" title="Zustand sichern und den Pi neu starten">Pi neu starten</button></div>
   <p id="sysmsg"></p>
+  <h2 style="margin-top:14px">Audio-Ausgang</h2>
+  <p class="legend" style="margin-top:0">Wohin der Ton geht. „Automatisch“ nimmt eine USB-Soundkarte oder einen DAC,
+     wenn einer da ist, sonst die Kopfhörer-Buchse. Karte erst nach dem Start eingesteckt: „Neu suchen“.</p>
+  <div class="slots">
+    <select id="audiodev" title="Audio-Ausgang wählen (wird gemerkt)"></select>
+    <button id="audioscan" title="Soundkarten neu suchen, kurz still">Neu suchen</button></div>
+  <p id="audiomsg" class="legend"></p>
   <h2 style="margin-top:14px">Update</h2>
   <p class="legend" style="margin-top:0">Holt die neueste Fassung von GitHub (git pull) und startet Pynth neu.
      Braucht Internet am Pi. Die PIN wird am Pi gesetzt (<code>install-system.sh --pin</code>).</p>

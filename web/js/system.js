@@ -79,9 +79,30 @@ async function loadDiag() {
   Object.assign(bdiag, {rtt: 0, rttMax: 0, n: 0, stall: 0});
   $('#diag').textContent = L.join('\n');
 }
+// --- Audio-Ausgang (audiodev.py): Liste und Wahl kommen vom Pi ---
+function setAudio(a) {
+  const sel = $('#audiodev'), devs = a.devices || [], m = $('#audiomsg');
+  sel.innerHTML = '';
+  const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+  add('auto', a.auto ? tr('Automatisch ({name})', {name: a.auto}) : tr('Automatisch (Kopfhörer-Buchse)'));
+  for (const d of devs) add(d.name, d.name);
+  if (a.choice && a.choice !== 'auto' && !devs.some(d => d.name === a.choice)) add(a.choice, a.choice);
+  sel.value = a.choice || 'auto';
+  sel.disabled = $('#audioscan').disabled = !a.choice;            // ohne Audio (--no-audio)
+  m.className = a.error ? 'legend err' : 'legend';
+  m.textContent = a.error ? tr(a.error) : a.current ? tr('Spielt über: {name}, {n} Kanäle', {name: a.current, n: a.channels}) : tr('Audio aus');
+}
+const loadAudio = () => fetch('/api/audio').then(r => r.json()).then(setAudio).catch(() => {});
+async function audioDo(path, body) {
+  $('#audiodev').disabled = $('#audioscan').disabled = true; $('#audiomsg').textContent = tr('schalte um ...');
+  const r = await post(path, body).catch(() => null);
+  if (r && r.devices) setAudio(r); else loadAudio();
+}
+$('#audiodev').onchange = () => audioDo('/api/audio/select', {device: $('#audiodev').value});
+$('#audioscan').onclick = () => audioDo('/api/audio/rescan');
 $('#sys').addEventListener('toggle', () => {
   clearInterval(diagTimer); diagTimer = null;
-  if ($('#sys').open) { loadSys(); loadDiag(); diagTimer = setInterval(loadDiag, 2000); } });
+  if ($('#sys').open) { loadSys(); loadAudio(); loadDiag(); diagTimer = setInterval(loadDiag, 2000); } });
 async function sysPower(cmd, question) {
   if (!confirm(tr(question))) return;
   const m = $('#sysmsg'); m.className = ''; m.textContent = '...';

@@ -37,6 +37,9 @@ GET  /api/system      {"setup": true, "busy": null, ...}  Ausschalten/Neustart/U
 POST /api/system/poweroff                                 Zustand sichern, Pi ausschalten
 POST /api/system/reboot                                   Zustand sichern, Pi neu starten
 POST /api/system/update {"pin": "1234"}                  git pull + Pynth neu starten (Fortschritt per SSE "update")
+GET  /api/audio          Audio-Ausgang: Wahl, aktuelles Geraet, Liste (audiodev.py)
+POST /api/audio/select {"device": "Scarlett 4i4 USB: Audio"}   "auto" = externe Karte bevorzugen
+POST /api/audio/rescan                                       Soundkarten neu suchen (kurz still)
 
 Schutz gegen fremde Webseiten (die Web-UI hat keine Anmeldung):
 - Jede Anfrage muss an einen bekannten Namen gehen (Host-Kopfzeile, siehe host_allowed):
@@ -125,13 +128,14 @@ class App:
     """Was die HTTP-Handler brauchen. Gebaut und verdrahtet in app.py (build_web)."""
 
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
-                 wifi, system, updater, diag, allow_hosts=()):
+                 wifi, system, updater, diag, allow_hosts=(), audio=None):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
         self.web_dir = Path(web_dir)
         self.audio_info = audio_info
         self.wifi, self.system, self.updater, self.diag = wifi, system, updater, diag
+        self.audio = audio                     # AudioOut (audiodev.py) oder None (--no-audio)
 
     def state(self) -> dict:
         return {
@@ -281,6 +285,7 @@ GET = {
     "/api/wifi/hotspot": lambda a: a.wifi.hotspot_info(),
     "/api/diag": lambda a: {**a.diag.snap, "text": a.diag.text()},
     "/api/system": lambda a: {**a.system.status(), **a.updater.status()},
+    "/api/audio": lambda a: a.audio.info() if a.audio else {"devices": [], "choice": None},
 }
 
 
@@ -376,6 +381,8 @@ POST = {
     "/api/system/poweroff": lambda a, d: a.system.power("poweroff"),
     "/api/system/reboot": lambda a, d: a.system.power("reboot"),
     "/api/system/update": lambda a, d: a.updater.update(d.get("pin")),
+    "/api/audio/select": lambda a, d: _need(a.audio).select(str(d.get("device") or "auto")),
+    "/api/audio/rescan": lambda a, d: _need(a.audio).rescan(),
 }
 
 

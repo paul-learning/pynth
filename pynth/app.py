@@ -86,6 +86,7 @@ class App:
     loop_file: LoopFile | None = None    # Looper-Schleife in loop.json (#95)
     looper_reporter: LooperReporter | None = None    # Looper-Meldungen an die Web-UI (#65)
     audio_report: AudioReport = field(default_factory=AudioReport)   # Fehler im Audio-Callback (#109)
+    audio: object = None             # AudioOut (audiodev.py) oder None (--no-audio)
 
     @property
     def state_file(self) -> Path:
@@ -160,7 +161,8 @@ def build(args) -> App:
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
-              save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT):
+              save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT,
+              audio=None):
     """Web-UI samt WLAN, System und Diagnose (auch fuer tests/test_web.py)."""
     from .diag import Diag
     from .system import Busy, System
@@ -178,7 +180,7 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
     updater = Updater(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent, busy=busy)
     diag = Diag(engine, subscribers=bus.count)
     return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, updater,
-                  diag, allow_hosts=allow_hosts)
+                  diag, allow_hosts=allow_hosts, audio=audio)
 
 
 # ------------------------------ Laufen -------------------------------------
@@ -221,7 +223,7 @@ def make_callback(engine, channels: int, report: AudioReport):
 
 
 def start_audio(app: App, log_startup):
-    """Soundkarte starten (oder ohne Soundkarte die Engine trotzdem takten). Liefert den Stream."""
+    """Soundkarte starten (oder ohne Soundkarte die Engine trotzdem takten). Waehlt per Name, siehe audiodev."""
     args, engine, audio_info = app.args, app.engine, app.audio_info
     if args.no_audio:
         def dummy_audio():
@@ -229,31 +231,39 @@ def start_audio(app: App, log_startup):
                 engine.render(args.blocksize)
                 time.sleep(args.blocksize / args.samplerate)
         threading.Thread(target=dummy_audio, name="dummy-audio", daemon=True).start()
-        return None
+        return
 
     sd = import_sounddevice()
-    ch = args.channels
     app.audio_report.rt_prio = args.rt_prio
-    callback = make_callback(engine, ch, app.audio_report)
-
-    device = int(args.device) if args.device and args.device.isdigit() else args.device
     try:
         latency = float(args.latency)
     except ValueError:
         latency = args.latency
-    try:
+
+    def open_stream(device, ch):
         stream = sd.OutputStream(samplerate=args.samplerate, blocksize=args.blocksize, latency=latency,
-                                 dtype="float32", channels=ch, device=device, callback=callback)
-        stream.start()
+                                 dtype="float32", channels=ch, device=device,
+                                 callback=make_callback(engine, ch, app.audio_report))
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        return stream
+
+    def rescan():                                      # PortAudio liest die Karten nur beim Start
+        sd._terminate()
+        sd._initialize()
+
+    from .audiodev import AudioOut
+    app.audio = AudioOut(app.data / "audio.json", open_stream, sd.query_devices, rescan, audio_info,
+                         channels=args.channels, device_arg=args.device)
+    try:
+        app.audio.start()
     except Exception:
         log.exception("Audio konnte nicht starten")
         raise
-    audio_info["audio"] = str(sd.query_devices(stream.device)["name"])
-    audio_info["latency_ms"] = round(stream.latency * 1000)
-    log.info("Audio laeuft: %s, %d Hz, Block %d, Ausgabe-Latenz %.0f ms",
-             audio_info["audio"], args.samplerate, args.blocksize, stream.latency * 1000)
     log_startup("Audio laeuft")
-    return stream
 
 
 def run(app: App, led, log_startup):
@@ -261,7 +271,7 @@ def run(app: App, led, log_startup):
     args, params = app.args, app.params
     if app.midi:
         app.midi.start()
-    stream = start_audio(app, log_startup)
+    start_audio(app, log_startup)
 
     # Weniger Aussetzer im Audio-Thread: andere Threads geben den GIL frueher ab,
     # und der Garbage Collector muss die beim Start angelegten Objekte nie mehr pruefen.
@@ -272,7 +282,8 @@ def run(app: App, led, log_startup):
     from .system import notify_ready
     from .web import serve
     web = build_web(app.bus, params, app.engine, app.presets, app.midi, app.controller, app.audio_info,
-                    app.data / "pin.json", save_state=app.save_all, allow_hosts=args.allow_host)
+                    app.data / "pin.json", save_state=app.save_all, allow_hosts=args.allow_host,
+                    audio=app.audio)
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()
@@ -297,9 +308,8 @@ def run(app: App, led, log_startup):
     if params.dirty:
         app.save_state()
     app.loop_file.save()
-    if stream:
-        stream.stop()
-        stream.close()
+    if app.audio:
+        app.audio.close()
     if app.midi:
         app.midi.stop()
     httpd.shutdown()

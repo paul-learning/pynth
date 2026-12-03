@@ -101,8 +101,8 @@ Nützliche Optionen:
 | `--blocksize 1024` | Samples pro Block (Standard 512 = 12 ms) |
 | `--latency low` | ALSA-Puffer kleiner (`low`, `high` = Standard, oder Sekunden) |
 | `--rt-prio 0` | Echtzeit-Priorität des Audio-Threads aus (Standard 70) |
-| `--device 1` | anderes Audio-Gerät, z.B. USB-Interface (`--list-devices`) |
-| `--channels 2` | falls ein Interface kein Mono kann |
+| `--device Scarlett` | Audio-Gerät per Name (oder Teil davon, `--list-devices`); die Wahl in der Web-UI geht vor |
+| `--channels 2` | Kanalzahl zuerst probieren (kann ein Interface sie nicht, nimmt pynth 2 bzw. alle) |
 | `--preset "Warm Pad"` | Preset beim Start |
 | `--no-audio` | nur UI testen, z.B. am Laptop |
 | `--render demo.wav` | Demo ohne Soundkarte rendern |
@@ -148,6 +148,16 @@ man sie wirklich nicht nutzt): `sudo systemctl disable NetworkManager-wait-onlin
 cups triggerhappy`, dazu `disable_splash=1` und `boot_delay=0` in `/boot/firmware/config.txt`.
 Nach einem Update, das `pynth/_kernel.c` ändert, dauert der erste Start ein paar Sekunden
 länger (der C-Kern wird neu übersetzt).
+
+## Audio-Ausgang (USB-Interface, DAC)
+
+Web-UI, Karte **System**, „Audio-Ausgang“: Liste der Soundkarten, die Wahl wird in `audio.json`
+gemerkt (per Name, nicht Kartennummer, die wechselt beim Umstecken). „Automatisch“ (Standard)
+nimmt die erste externe Karte (USB-Interface wie Scarlett 4i4, DAC-HAT), sonst den Systemstandard
+(Kopfhörer-Buchse). Fehlt die gemerkte Karte beim Start, gilt Automatisch. Karte erst nach dem
+Start eingesteckt: „Neu suchen“ (kurz still). Geht eine Karte nicht, spielt pynth über den
+Systemstandard und zeigt das an. Samplerate bleibt 44,1 kHz; kann eine Karte nur ihre volle
+Kanalzahl (4i4: 4), liegt das Signal auf allen Ausgängen.
 
 ## Latenz
 
@@ -463,6 +473,7 @@ pynth/buttons.py  Tasten: neuer Druck oder Loslassen? (momentary/toggle)
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)
 pynth/loopfile.py Looper-Schleife in loop.json sichern und beim Start laden
+pynth/audiodev.py Audio-Ausgang: Soundkarte per Name wählen, merken (audio.json), umschalten
 pynth/web.py      HTTP-API + SSE, liefert web/ aus
 pynth/i18n.py     englische Texte der Web-UI (als /js/texts.js)
 pynth/storage.py  stromausfallsicheres Speichern (Temp-Datei, .bak, backups/)
