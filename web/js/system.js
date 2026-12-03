@@ -89,12 +89,22 @@ function setAudio(a) {
   if (a.choice && a.choice !== 'auto' && !devs.some(d => d.name === a.choice)) add(a.choice, a.choice);
   sel.value = a.choice || 'auto';
   sel.disabled = $('#audioscan').disabled = !a.choice;            // ohne Audio (--no-audio)
+  const mon = $('#audiomon'), on = new Set(a.monitor || []);        // Mithören, ein Häkchen je Eingang
+  mon.innerHTML = ''; mon.hidden = !a.inputs;
+  for (let i = 0; i < (a.inputs || 0); i++) {
+    const l = document.createElement('label'), c = document.createElement('input');
+    c.type = 'checkbox'; c.checked = on.has(i); c.dataset.input = i;
+    c.onchange = () => audioDo('/api/audio/monitor',
+      {inputs: [...mon.querySelectorAll('input:checked')].map(x => +x.dataset.input)});
+    l.append(c, ' ' + tr('Eingang {n} mithören', {n: i + 1})); mon.appendChild(l);
+  }
   m.className = a.error ? 'legend err' : 'legend';
   m.textContent = a.error ? tr(a.error) : a.current ? tr('Spielt über: {name}, {n} Kanäle', {name: a.current, n: a.channels}) : tr('Audio aus');
 }
 const loadAudio = () => fetch('/api/audio').then(r => r.json()).then(setAudio).catch(() => {});
 async function audioDo(path, body) {
   $('#audiodev').disabled = $('#audioscan').disabled = true; $('#audiomsg').textContent = tr('schalte um ...');
+  $('#audiomon').querySelectorAll('input').forEach(c => c.disabled = true);
   const r = await post(path, body).catch(() => null);
   if (r && r.devices) setAudio(r); else loadAudio();
 }

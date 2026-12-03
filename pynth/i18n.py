@@ -448,8 +448,8 @@ EN = {
     "Teste den neuen Stand ...": "Testing the new version ...",
     "Läuft: Stand {rev} vom {date}": "Running: version {rev} from {date}",
     "Audio-Ausgang": "Audio output",
-    "Wohin der Ton geht. „Automatisch“ nimmt eine USB-Soundkarte oder einen DAC, wenn einer da ist, sonst die Kopfhörer-Buchse. Karte erst nach dem Start eingesteckt: „Neu suchen“.":
-        "Where the sound goes. “Automatic” uses a USB sound card or a DAC if one is present, otherwise the headphone jack. Card plugged in after start: “Search again”.",
+    "Wohin der Ton geht. „Automatisch“ nimmt eine USB-Soundkarte oder einen DAC, wenn einer da ist, sonst die Kopfhörer-Buchse. Karte erst nach dem Start eingesteckt: „Neu suchen“. Hat die Karte Eingänge (z.B. Drum Machine an der Scarlett), lassen sie sich hier mithören.":
+        "Where the sound goes. “Automatic” uses a USB sound card or a DAC if one is present, otherwise the headphone jack. Card plugged in after start: “Search again”. If the card has inputs (e.g. a drum machine on the Scarlett), you can monitor them here.",
     "Audio-Ausgang wählen (wird gemerkt)": "Choose the audio output (remembered)",
     "Soundkarten neu suchen, kurz still": "Search sound cards again, briefly silent",
     "Neu suchen": "Search again",
@@ -459,6 +459,8 @@ EN = {
     "Audio aus": "Audio off",
     "schalte um ...": "switching ...",
     "Kein Audio-Ausgang geht": "No audio output works",
+    "Mithören geht mit dieser Karte nicht": "Monitoring does not work with this card",
+    "Eingang {n} mithören": "Monitor input {n}",
     "{name} geht nicht, spiele über den Systemstandard": "{name} does not work, playing through the system default",
     "Adresse: {list}": "Address: {list}",
     "Adresse: kein Netz": "Address: no network",

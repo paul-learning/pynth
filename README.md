@@ -159,6 +159,12 @@ Start eingesteckt: „Neu suchen“ (kurz still). Geht eine Karte nicht, spielt 
 Systemstandard und zeigt das an. Samplerate bleibt 44,1 kHz; kann eine Karte nur ihre volle
 Kanalzahl (4i4: 4), liegt das Signal auf allen Ausgängen.
 
+**Mithören** (z.B. Drum Machine an den Eingängen der Scarlett): unter dem Audio-Ausgang ein
+Häkchen je Eingang der Karte, gemerkt in `audio.json`. pynth mischt die angehakten Eingänge
+(mono) in den Ausgang, der Stream läuft dann als Ein- und Ausgang. Kostet etwa einen Block
+Latenz (512 Samples ≈ 12 ms) und kaum CPU. Ohne Pi, ohne Verzögerung: Direct Monitor bzw. der
+Mixer am Interface selbst.
+
 ## Latenz
 
 Die Schleifen pro Sample (Oszillatoren, Hüllkurven, Filter, Delay, Hall) laufen in einem

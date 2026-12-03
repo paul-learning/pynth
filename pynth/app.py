@@ -19,6 +19,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 from . import events
 from .datadir import default_dir, prepare
 from .engine import Engine
@@ -201,11 +203,12 @@ def make_realtime(prio: int) -> str | None:
         return str(e)
 
 
-def make_callback(engine, channels: int, report: AudioReport):
-    """Der sounddevice-Callback (Audio-Thread): rendern, bei Fehler Stille. Kein Log, kein Lock."""
+def make_callback(engine, channels: int, report: AudioReport, monitor=None):
+    """Der sounddevice-Callback (Audio-Thread): rendern, bei Fehler Stille. Kein Log, kein Lock.
+    Mit monitor (audiodev.Monitor) ein Duplex-Callback: die angehakten Eingaenge kommen dazu."""
     rt_pending = [report.rt_prio > 0]
 
-    def callback(outdata, frames, time_info, status):
+    def render(outdata, frames, status, indata=None):
         if rt_pending[0]:                  # einmalig im Audio-Thread selbst
             rt_pending[0] = False
             report.rt = (report.rt_prio, make_realtime(report.rt_prio))
@@ -213,12 +216,23 @@ def make_callback(engine, channels: int, report: AudioReport):
             engine.stats["underruns"] += 1
         try:
             block = engine.render(frames)
+            if indata is not None:
+                gains = monitor.gains      # ein Schnappschuss pro Block
+                if gains.any():
+                    block = np.clip(block + indata @ gains, -1.0, 1.0)
         except Exception as e:             # noqa: BLE001 - jeder Fehler: Stille statt Abbruch
             report.last = e
             report.errors += 1
             outdata.fill(0)
             return
         outdata[:] = block[:, None] if channels > 1 else block.reshape(-1, 1)
+
+    if monitor is None:
+        def callback(outdata, frames, time_info, status):
+            render(outdata, frames, status)
+    else:
+        def callback(indata, outdata, frames, time_info, status):
+            render(outdata, frames, status, indata)
     return callback
 
 
@@ -240,10 +254,14 @@ def start_audio(app: App, log_startup):
     except ValueError:
         latency = args.latency
 
-    def open_stream(device, ch):
-        stream = sd.OutputStream(samplerate=args.samplerate, blocksize=args.blocksize, latency=latency,
-                                 dtype="float32", channels=ch, device=device,
-                                 callback=make_callback(engine, ch, app.audio_report))
+    def open_stream(device, ch, monitor=None):
+        cb = make_callback(engine, ch, app.audio_report, monitor)
+        common = dict(samplerate=args.samplerate, blocksize=args.blocksize, latency=latency,
+                      dtype="float32", callback=cb)
+        if monitor is None:
+            stream = sd.OutputStream(channels=ch, device=device, **common)
+        else:                                          # Mithoeren: Ein- und Ausgang derselben Karte
+            stream = sd.Stream(channels=(monitor.inputs, ch), device=(device, device), **common)
         try:
             stream.start()
         except Exception:
