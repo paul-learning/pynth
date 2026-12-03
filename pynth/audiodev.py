@@ -206,14 +206,16 @@ class AudioOut:
                         else "Systemstandard")
                 self.audio_info["audio"] = name
                 self.audio_info["channels"] = ch
-                self.audio_info["latency_ms"] = round(self.stream.latency * 1000)
+                lat = self.stream.latency       # Duplex-Stream: (Eingang, Ausgang)
+                lat = float(lat[-1] if isinstance(lat, (tuple, list)) else lat)
+                self.audio_info["latency_ms"] = round(lat * 1000)
                 if dev != idx:
                     self.error = Msg("{name} geht nicht, spiele über den Systemstandard",
                                      name=base_name(self.devices[idx]["name"]))
                 elif want and mon is None:
                     self.error = Msg("Mithören geht mit dieser Karte nicht")
                 log.info("Audio laeuft: %s, %d Kanaele, Ausgabe-Latenz %.0f ms",
-                         name, ch, self.stream.latency * 1000)
+                         name, ch, lat * 1000)
                 return True
         self.audio_info["audio"] = "aus"
         self.error = Msg("Kein Audio-Ausgang geht")

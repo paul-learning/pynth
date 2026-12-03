@@ -17,6 +17,8 @@ class FakeStream:
 
     def __init__(self, device, ch, monitor=None):
         self.device, self.channels, self.monitor, self.closed = device, ch, monitor, False
+        if monitor is not None:                 # wie sounddevice: Duplex-Stream meldet (Eingang, Ausgang)
+            self.latency = (0.03, 0.02)
 
     def stop(self):
         pass
@@ -153,3 +155,11 @@ def test_duplex_callback_mischt_angehakte_eingaenge():
     mon.set([0, 2])
     cb(indata, out, 8, None, SimpleNamespace(output_underflow=False))
     assert np.allclose(out, 1.0)                                # begrenzt statt uebersteuert
+
+
+def test_duplex_latenz_ist_ein_paar(tmp_path):
+    """sd.Stream (Duplex) meldet latency als (Eingang, Ausgang): Start darf daran nicht scheitern."""
+    (tmp_path / "audio.json").write_text('{"device": "auto", "monitor": [0]}')
+    out, opened, _, info = make(tmp_path, ONBOARD + [SCARLETT])
+    out.start()
+    assert opened[-1].monitor is not None and info["latency_ms"] == 20

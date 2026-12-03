@@ -41,3 +41,4 @@ Eine Zeile pro wiederkehrender Fehlerart, max. 50 Zeilen.
 - Web-UI geaendert: `tests/test_start.py` laedt die Seite in CI im Browser und meldet JS-Fehler beim Laden. Was erst nach einem Klick laeuft, sieht er nicht: das einmal selbst durchklicken (Playwright).
 - Audio-Thread: eine Exception bricht nur den Block ab (Log, Stille), ein verlorenes Note-Off haengt dann. Neue Noten-Pfade mit einem Engine-Test durchspielen, auch Loslassen/Umschalten mitten in einer Note.
 - HTTP/Keep-Alive: `web.py` braucht TCP_NODELAY (`disable_nagle_algorithm`), sonst kommt jede Antwort ~40 ms zu spaet (Nagle + Delayed ACK). Test: `test_keepalive_antwort_ohne_nagle_verzoegerung`.
+- sounddevice: Duplex-Stream (`sd.Stream`) liefert `latency` als (Eingang, Ausgang); Fakes in Tests muessen das nachbilden, sonst merkt CI nichts.
