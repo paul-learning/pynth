@@ -10,13 +10,17 @@ immer `bars` Takte zu 4 Schlaegen lang; BPM aendern macht sie schneller/langsame
 Noten bleiben auf ihren Schlaegen (und die Tonhoehe gleich).
 
 Tasten (Controller oder Web-UI):
-  Record  leer/gestoppt -> ein Takt Vorzaehler (Click), dann Aufnahme ueber alle Takte,
-          danach laeuft die Schleife von selbst weiter. Alte Schleife wird dabei ersetzt.
-          waehrend Vorzaehler -> abbrechen
+  Record  leer/gestoppt -> wartet ("armed", kein Vorzaehler), bis der erste Ton kommt: mit
+          ihm startet die Aufnahme ueber alle Takte (der Ton ist die Eins), danach laeuft
+          die Schleife von selbst weiter. Alte Schleife wird erst mit dem Ton ersetzt.
+          Mit laufender MIDI-Clock (follow) startet die Aufnahme auf der Eins des Takts der
+          Clock, in dem der Ton liegt; knapp vor der Eins (COUNT_IN_EARLY) zaehlt er als
+          "auf der naechsten Eins" (kurzer Vorzaehler bis dahin).
+          waehrend Warten / Vorzaehler -> abbrechen
           waehrend Aufnahme -> weiter aufnehmen, auch ueber das Schleifenende (Overdub)
           waehrend Wiedergabe -> Overdub: Gespieltes kommt zur Schleife dazu
           waehrend Overdub -> Overdub beenden, Schleife laeuft weiter
-  Stop    beendet Vorzaehler / Aufnahme / Wiedergabe / Overdub (Schleife bleibt erhalten)
+  Stop    beendet Warten / Vorzaehler / Aufnahme / Wiedergabe / Overdub (Schleife bleibt erhalten)
   Play    gestoppt/leer -> Schleife von vorn (auch leer: nur Click, Rec = gleich dazuspielen)
           waehrend Aufnahme / Overdub -> beenden, Schleife laeuft im Takt weiter
           waehrend Wiedergabe -> von vorn
@@ -43,8 +47,9 @@ import math
 RUNNING = ("countin", "recording", "playing", "overdub")   # Position laeuft weiter
 # Anzeige pro Zustand: (kurz, Erklaerung). Der Browser zeigt nur, was hier steht (#74).
 STATE_TEXT = {
-    "empty": ("leer", "Leer. Record: ein Takt Vorzähler, dann Aufnahme über alle Takte. "
+    "empty": ("leer", "Leer. Record: die Aufnahme startet mit dem ersten Ton und läuft über alle Takte. "
                       "Play: nur Click, Rec = dazuspielen."),
+    "armed": ("● wartet", "Spiel los: die Aufnahme startet mit dem ersten Ton. Rec oder Stop = abbrechen."),
     "countin": ("Vorzähler", "Vorzähler: die Aufnahme startet auf der Eins ..."),
     "recording": ("● Aufnahme", "Aufnahme läuft bis zum Ende der Takte, dann spielt die Schleife. "
                                 "Rec = weiter aufnehmen, Play = fertig, Stop = aus."),
@@ -63,7 +68,7 @@ SYNC_MAX = 0.05          # hoechstens 5 % schneller/langsamer zum Aufholen
 SYNC_SNAP = 0.125        # Schlaege: ab so viel Abstand springen Vorzaehler / frisch gestartetes Play
 REPORT_INTERVAL = 0.02    # s: so spaet kommt ein Looper-Wechsel hoechstens im Browser an (LooperReporter)
 
-STATES = ("empty", "countin", "recording", "stopped", "playing", "overdub")
+STATES = ("empty", "armed", "countin", "recording", "stopped", "playing", "overdub")
 
 
 def bars_after(cmd: str, bars: int) -> int:
@@ -93,6 +98,8 @@ class Looper:
         self._skip: set[int] = set()            # seq: beim naechsten Durchlauf einmal auslassen
         self.rev = 0                            # zaehlt hoch, wenn sich die Schleife aendert (Speichern)
         self._align = False                     # Play gerade von vorn gestartet (follow darf springen)
+        self._ext = None                        # Schlaege der externen Clock am Blockanfang (None = keine)
+        self._followed = False                  # follow() in diesem Block aufgerufen
 
     @property
     def length(self) -> float:
@@ -116,7 +123,7 @@ class Looper:
         Aufnahme (append): die Kopie ist also immer eine fertige Fassung."""
         rev = self.rev
         if self.state in ("countin", "recording"):
-            return None
+            return None                         # "armed": alte Schleife gilt noch
         return rev, list(self.events)
 
     def restore(self, events: list, bars: int = 4):
@@ -151,9 +158,9 @@ class Looper:
                 self._held.clear()
                 self._sustained.clear()
                 self._early = []
-                self.pos = -float(BEATS_PER_BAR)
-                self._set("countin")
-            elif s == "countin":                    # nochmal Record = abbrechen
+                self.pos = 0.0
+                self._set("armed")                  # wartet auf den ersten Ton (_start)
+            elif s in ("armed", "countin"):         # nochmal Record = abbrechen
                 self._idle()
             elif s == "recording":                  # weiter aufnehmen, auch ueber das Ende hinaus
                 self.events.sort()
@@ -168,7 +175,7 @@ class Looper:
                 self._finish_overdub()
                 self._set("playing")
         elif cmd == "stop":
-            if s == "countin":
+            if s in ("armed", "countin"):
                 self._idle()
             elif s == "recording":
                 self._close_held(self.events, self.pos)
@@ -191,7 +198,7 @@ class Looper:
             elif s == "overdub":
                 self._finish_overdub()
                 self._set("playing")
-            elif s in ("empty", "stopped", "countin", "playing"):
+            elif s in ("empty", "stopped", "armed", "countin", "playing"):
                 self._sounding.clear()
                 self.pos = 0.0
                 self._idx = 0
@@ -256,9 +263,34 @@ class Looper:
         self._play = play
 
     # ------------------------------ Eingang ------------------------------
+    def _start(self, at: float):
+        """Erster Ton nach Record (Zustand "armed"): Aufnahme startet jetzt. Ohne Clock ist der
+        Ton die Eins. Mit Clock zaehlt die Stelle im Takt der Clock; knapp vor der Eins
+        wird daraus ein kurzer Vorzaehler, der Ton rueckt dann auf die Eins (wie im Vorzaehler)."""
+        B = BEATS_PER_BAR
+        phase = 0.0 if self._ext is None else (self._ext + at) % B
+        if phase >= B - COUNT_IN_EARLY:
+            self.pos = phase - B - at
+            self._set("countin")
+            return
+        self.events, self.pending, self._early = [], [], []
+        self._rebuild()
+        self._sounding.clear()
+        self._skip.clear()
+        self._idx = len(self._play)                 # Aufnahme: nichts abspielen
+        self.pos = phase - at                       # der Ton liegt bei phase (ohne Clock: 0)
+        self._set("recording")
+
     def capture(self, kind: str, note: int, val, at: float = 0.0):
         """Live gespieltes Ereignis (Audio-Thread, vor tick). at: Schlaege nach dem Blockanfang
         (Arp-Noten liegen mitten im Block)."""
+        if self.state == "armed":
+            if kind == "pedal":
+                self._pedal = bool(val)
+                return
+            if kind != "on":
+                return                              # vor der Aufnahme angeschlagen
+            self._start(at)
         s = self.state
         pos = self.pos + at
         if s == "countin":
@@ -300,6 +332,7 @@ class Looper:
         Takt ab: der Vorzaehler endet auf der naechsten Eins, ein frisches Play springt an die
         passende Stelle, sonst wird sanft nachgezogen. Liefert das Tempo fuer diesen Block."""
         s = self.state
+        self._ext, self._followed = beats, True     # fuer den ersten Ton nach Record (_start)
         if beats is None or s not in RUNNING:
             return bpm
         B = BEATS_PER_BAR
@@ -328,6 +361,11 @@ class Looper:
         """
         self.bpm = max(1.0, float(bpm))
         self._align = False
+        if self._followed and self._ext is not None:    # Clock-Stelle fuer den naechsten Block
+            self._ext += n * self.bpm / 60.0 / self.sr  # (live Noten kommen vor follow an)
+        else:
+            self._ext = None
+        self._followed = False
         out: list[tuple] = []
         grid = QUANT_GRID.get(quantize, 0.0)
         if grid != self.grid:                       # Raster gedreht: ganze Schleife neu rechnen

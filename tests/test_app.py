@@ -30,7 +30,7 @@ def test_looper_reports_on_bus_from_reporter_not_audio_thread(built):
     assert sub.q.empty()
     assert built.looper_reporter.check()
     event, info = sub.get(0)
-    assert event == events.LOOPER and info["state"] == "countin"
+    assert event == events.LOOPER and info["state"] == "armed"
     assert not built.looper_reporter.check()           # nichts Neues: keine zweite Meldung
     assert built.params.bus is built.bus
 

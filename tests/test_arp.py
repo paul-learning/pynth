@@ -90,7 +90,7 @@ def test_engine_routes_keys_and_looper_records_arp():
     params.set("arp.rate", "1/4")
     eng = Engine(params, SR, seed=1)
     eng.looper.command("record")
-    eng.looper.tick(int(4 * SR / 2), 120.0, 4)     # Vorzaehler vorbei, Aufnahme laeuft
+    eng.looper.tick(int(4 * SR / 2), 120.0, 4)     # wartet: die erste Arp-Note startet die Aufnahme
     eng.note_on(60, 100)
     eng.note_on(64, 100)
     for _ in range(int(2.1 * SR / 512)):            # ~4 Schlaege

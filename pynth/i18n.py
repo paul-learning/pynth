@@ -92,8 +92,8 @@ EN = {
     "● greift": "● engaged",
     "○ abholen": "○ pick up",
     # --- Looper ---
-    "Record: ein Takt Vorzähler, dann Aufnahme. Während die Schleife läuft: Overdub":
-        "Record: one bar count-in, then recording. While the loop plays: overdub",
+    "Record: die Aufnahme startet mit dem ersten Ton. Während die Schleife läuft: Overdub":
+        "Record: recording starts with the first note. While the loop plays: overdub",
     "Play (auch leer: nur Click)": "Play (also when empty: click only)",
     "leer": "empty",
     "Länge der Schleife (Vor/Zurück am Controller)": "Loop length (forward/back on the controller)",
@@ -142,8 +142,12 @@ EN = {
     "● Aufnahme": "● Recording",
     "bereit": "ready",
     "▶ läuft": "▶ playing",
-    "Leer. Record: ein Takt Vorzähler, dann Aufnahme über alle Takte. Play: nur Click, Rec = dazuspielen.":
-        "Empty. Record: one bar count-in, then recording over all bars. Play: click only, Rec = play along.",
+    "Leer. Record: die Aufnahme startet mit dem ersten Ton und läuft über alle Takte. Play: nur Click, Rec = dazuspielen.":
+        "Empty. Record: recording starts with the first note and runs over all bars. Play: click only, Rec = play along.",
+    "● wartet": "● waiting",
+    "Spiel los: die Aufnahme startet mit dem ersten Ton. Rec oder Stop = abbrechen.":
+        "Go ahead: recording starts with the first note. Rec or Stop = cancel.",
+    "● wartet auf den ersten Ton": "● waiting for the first note",
     "Vorzähler: die Aufnahme startet auf der Eins ...": "Count-in: recording starts on the one ...",
     "Aufnahme läuft bis zum Ende der Takte, dann spielt die Schleife. Rec = weiter aufnehmen, "
     "Play = fertig, Stop = aus.":
