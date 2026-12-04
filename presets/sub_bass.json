@@ -1,0 +1,58 @@
+{
+  "name": "Sub Bass",
+  "osc1": {
+    "wave": "sine",
+    "octave": -1
+  },
+  "osc2": {
+    "wave": "triangle",
+    "octave": -1,
+    "detune": 0.0
+  },
+  "bend": {
+    "range": 2
+  },
+  "noise": {
+    "type": "white"
+  },
+  "voice": {
+    "mode": "mono",
+    "legato": "on"
+  },
+  "glide": {
+    "time": 0.0
+  },
+  "mix": {
+    "osc1": 0.85,
+    "osc2": 0.15,
+    "noise": 0.0
+  },
+  "master": {
+    "volume": 0.75
+  },
+  "env": {
+    "attack": 0.005,
+    "decay": 0.4,
+    "sustain": 0.9,
+    "release": 0.12
+  },
+  "filter": {
+    "cutoff": 400.0,
+    "resonance": 0.0,
+    "drive": 0.0,
+    "env_amount": 0.0
+  },
+  "lfo": {
+    "wave": "sine",
+    "target": "off",
+    "rate": 2.0,
+    "depth": 0.0
+  },
+  "fx": {
+    "delay": 0.0,
+    "delay_time": 0.35,
+    "reverb_mix": 0.0,
+    "reverb_size": 0.6,
+    "analog": 0.2
+  }
+}

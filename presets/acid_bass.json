@@ -1,0 +1,58 @@
+{
+  "name": "Acid Bass",
+  "osc1": {
+    "wave": "saw",
+    "octave": -1
+  },
+  "osc2": {
+    "wave": "square",
+    "octave": -1,
+    "detune": 0.0
+  },
+  "bend": {
+    "range": 2
+  },
+  "noise": {
+    "type": "white"
+  },
+  "voice": {
+    "mode": "mono",
+    "legato": "on"
+  },
+  "glide": {
+    "time": 0.08
+  },
+  "mix": {
+    "osc1": 0.8,
+    "osc2": 0.0,
+    "noise": 0.0
+  },
+  "master": {
+    "volume": 0.65
+  },
+  "env": {
+    "attack": 0.003,
+    "decay": 0.25,
+    "sustain": 0.15,
+    "release": 0.08
+  },
+  "filter": {
+    "cutoff": 220.0,
+    "resonance": 0.8,
+    "drive": 0.35,
+    "env_amount": 0.65
+  },
+  "lfo": {
+    "wave": "sine",
+    "target": "off",
+    "rate": 2.0,
+    "depth": 0.0
+  },
+  "fx": {
+    "delay": 0.0,
+    "delay_time": 0.35,
+    "reverb_mix": 0.0,
+    "reverb_size": 0.6,
+    "analog": 0.4
+  }
+}

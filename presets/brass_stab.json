@@ -1,0 +1,58 @@
+{
+  "name": "Brass Stab",
+  "osc1": {
+    "wave": "saw",
+    "octave": 0
+  },
+  "osc2": {
+    "wave": "saw",
+    "octave": 0,
+    "detune": 8.0
+  },
+  "bend": {
+    "range": 2
+  },
+  "noise": {
+    "type": "white"
+  },
+  "voice": {
+    "mode": "poly",
+    "legato": "on"
+  },
+  "glide": {
+    "time": 0.0
+  },
+  "mix": {
+    "osc1": 0.55,
+    "osc2": 0.5,
+    "noise": 0.0
+  },
+  "master": {
+    "volume": 0.65
+  },
+  "env": {
+    "attack": 0.04,
+    "decay": 0.35,
+    "sustain": 0.55,
+    "release": 0.2
+  },
+  "filter": {
+    "cutoff": 500.0,
+    "resonance": 0.15,
+    "drive": 0.2,
+    "env_amount": 0.5
+  },
+  "lfo": {
+    "wave": "sine",
+    "target": "pitch",
+    "rate": 5.0,
+    "depth": 0.03
+  },
+  "fx": {
+    "delay": 0.0,
+    "delay_time": 0.35,
+    "reverb_mix": 0.18,
+    "reverb_size": 0.5,
+    "analog": 0.6
+  }
+}
