@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from pynth import app
 from pynth.loopfile import LoopFile
 from pynth.looper import Looper
-from test_looper import BAR, BEAT, SR, Rig, record_one_bar
+from test_looper import BAR, BEAT, SR, TOL, Rig, record_one_bar
 
 
 def recorded(tmp_path):
@@ -29,7 +29,7 @@ def test_loop_survives_restart_and_starts_stopped(tmp_path):
     rig2.cmd("play")
     t0 = rig2.t
     rig2.run(BAR)
-    assert [(t - t0, n) for t, n in rig2.notes_on()] == [(0, 60), (2 * BEAT, 64)]
+    assert [(t - t0, n) for t, n in rig2.notes_on() if t < t0 + BAR - TOL] == [(0, 60), (2 * BEAT, 64)]
     rig2.cmd("record")                              # Overdub: neue Noten bekommen neue Nummern
     rig2.play("on", 67)
     assert rig2.lp.pending[-1][1] > max(e[1] for e in rig.lp.events)
@@ -61,8 +61,8 @@ def test_unfinished_recording_keeps_last_loop(tmp_path):
     lf.save()
     before = (tmp_path / "loop.json").read_text()
     rig.cmd("record")
-    rig.run(BAR)                                    # Vorzaehler vorbei, Aufnahme laeuft
-    rig.play("on", 70)
+    rig.run(BAR)                                    # wartet auf den ersten Ton
+    rig.play("on", 70)                              # Aufnahme laeuft
     assert rig.lp.state == "recording"
     lf.save()
     assert (tmp_path / "loop.json").read_text() == before

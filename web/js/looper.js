@@ -22,12 +22,13 @@ function loopPos() {
 function setLooper(d) {
   loop = d; loopA = {t: performance.now() / 1000, pos: d.pos, bpm: loopBpm()};
   const s = d.state, rec = s === 'recording' || s === 'overdub', run = s === 'playing' || s === 'overdub';
-  $('#lrec').className = s === 'countin' ? 'armed' : rec ? 'on' : '';
+  const armed = s === 'countin' || s === 'armed';   // wartet auf die Eins bzw. auf den ersten Ton
+  $('#lrec').className = armed ? 'armed' : rec ? 'on' : '';
   $('#lplay').className = run ? 'on' : '';
-  const cls = {countin: 'rec', recording: 'rec', playing: 'play', overdub: 'dub'}[s] || '';
+  const cls = {armed: 'rec', countin: 'rec', recording: 'rec', playing: 'play', overdub: 'dub'}[s] || '';
   $('#loopmini').className = cls; $('#liveloop').className = cls;
   for (const [r, p, st] of [['#lmrec', '#lmplay', '#lmstop'], ['#llrec', '#llplay', '#llstop']].map(x => x.map($))) {
-    r.className = (r.classList.contains('lm') ? 'lm' : '') + (s === 'countin' ? ' armed' : rec ? ' on' : '');
+    r.className = (r.classList.contains('lm') ? 'lm' : '') + (armed ? ' armed' : rec ? ' on' : '');
     p.className = (p.id === 'lmplay' ? 'lm' : '') + (run ? ' on' : '');
     st.className = (st.id === 'lmstop' ? 'lm' : '') + (s === 'stopped' ? ' on' : '');
   }
@@ -61,9 +62,10 @@ function drawLooper() {
     frac = p / L; beat = bt; pos = `${bar + 1}.${bt + 1}`;
     mini = (s === 'playing' ? '▶ ' : '● ') + `${pos} / ${loopBars()}`;
   } else {
-    pos = '1.1'; mini = s === 'stopped' ? tr('■ {n} Takte bereit', {n: loopBars()}) : tr('Looper leer');
+    pos = '1.1';
+    mini = s === 'armed' ? tr('● wartet auf den ersten Ton') : s === 'stopped' ? tr('■ {n} Takte bereit', {n: loopBars()}) : tr('Looper leer');
   }
-  const col = s === 'recording' || s === 'overdub' || s === 'countin' ? 'var(--learn)' : s === 'playing' ? '#46a758' : 'var(--acc)';
+  const col = s === 'recording' || s === 'overdub' || s === 'countin' || s === 'armed' ? 'var(--learn)' : s === 'playing' ? '#46a758' : 'var(--acc)';
   // Laeuft 60x pro Sekunde: nur schreiben, was sich geaendert hat (sonst rechnet der Browser
   // jedes Bild die ganze Seite neu aus und die UI kommt nicht mehr hinterher)
   const sc = `scaleX(${frac.toFixed(4)})`;

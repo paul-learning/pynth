@@ -78,18 +78,46 @@ def test_ohne_ticks_keine_clock(rig):
     assert clock.now(t + midiclock.TIMEOUT + 0.1) is None
 
 
-def test_vorzaehler_endet_auf_der_naechsten_eins():
+def test_erster_ton_startet_aufnahme_im_takt_der_clock():
+    """Record wartet auf den ersten Ton; die Schleife beginnt auf der Eins des Takts der
+    Clock, in dem der Ton liegt, und der Ton bleibt an seiner Stelle."""
     lp = Looper(SR)
     lp.command("record")
     lp.follow(120.0, 9.3)                                  # Clock steht bei Schlag 1.3 im Takt
-    assert lp.pos == pytest.approx(-BEATS_PER_BAR + 1.3)
+    lp.tick(256, 120.0)
+    assert lp.state == "armed"
+    lp.follow(120.0, 9.3 + 256 * 2.0 / SR)
+    lp.capture("on", 60, 100, at=0.1)                      # Arp-Note mitten im Block
+    assert lp.state == "recording"
+    assert lp.events[0][0] == pytest.approx(1.3 + 256 * 2.0 / SR + 0.1)
+    lp.tick(256, 120.0)
+    assert lp.follow(120.0, 9.3 + 512 * 2.0 / SR) == pytest.approx(120.0)   # passt schon
+
+
+def test_live_ton_nimmt_die_clock_stelle_des_laufenden_blocks():
+    """Live-Noten kommen vor follow() an: der Looper rechnet die Clock vom letzten Block weiter."""
     lp = Looper(SR)
     lp.command("record")
-    lp.follow(120.0, 8.0 + 3.7)                            # kurz vor der Eins: Vorzaehler etwas laenger
-    assert lp.pos == pytest.approx(-BEATS_PER_BAR - 0.3)
+    lp.follow(120.0, 4.0 + 2.5)
+    lp.tick(480, 120.0)                                    # 480 Samples = 0,02 Schlaege
+    lp.capture("on", 60, 100)
+    assert lp.events[0][0] == pytest.approx(2.52)
+    lp = Looper(SR)                                        # ohne Clock: der Ton ist die Eins
+    lp.command("record")
+    lp.tick(480, 120.0)
+    lp.capture("on", 60, 100)
+    assert lp.events[0][0] == 0.0
+
+
+def test_ton_knapp_vor_der_eins_zaehlt_als_eins():
+    lp = Looper(SR)
+    lp.command("record")
+    lp.follow(120.0, 8.0 + 3.9)                            # kurz vor der Eins: kurzer Vorzaehler
+    lp.capture("on", 60, 100)
+    assert lp.state == "countin" and lp.pos == pytest.approx(-0.1)
     while lp.state == "countin":
         lp.tick(256, 120.0)
-    assert lp.state == "recording"
+    assert lp.state == "recording" and lp.events[0][0] == 0.0
 
 
 def test_play_springt_an_die_stelle_im_takt_und_bleibt_dran():

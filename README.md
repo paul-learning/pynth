@@ -409,15 +409,16 @@ die Schleife (Filter, Hüllkurve, LFO, Effekte …). Kostet praktisch keine CPU.
 
 Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
 
-| Taste | leer / gestoppt | Vorzähler | Aufnahme | Wiedergabe | Overdub |
+| Taste | leer / gestoppt | wartet auf Ton | Aufnahme | Wiedergabe | Overdub |
 |---|---|---|---|---|---|
-| **Record** | ein Takt Vorzähler, dann Aufnahme (alte Schleife wird ersetzt) | abbrechen | weiter aufnehmen (Overdub) | Overdub: dazuspielen | Overdub fertig |
+| **Record** | wartet auf den ersten Ton, mit ihm startet die Aufnahme (alte Schleife wird dann ersetzt) | abbrechen | weiter aufnehmen (Overdub) | Overdub: dazuspielen | Overdub fertig |
 | **Stop** | – | abbrechen | fertig (Schleife bleibt) | aus | aus |
 | **Play** | Schleife von vorn (leer: nur Click) | abbrechen + abspielen | fertig, läuft im Takt weiter | von vorn | Overdub fertig |
 | **Vor / Zurück** | Takt dazu / weg (1–32) | | | | |
 
-* Die Aufnahme läuft genau über alle Takte, danach spielt die Schleife von selbst weiter.
-  Noten bis eine Sechzehntel vor der Eins (im Vorzähler) zählen als „auf der Eins“.
+* Kein Vorzähler: nach Record wartet der Looper, bis du den ersten Ton spielst (auch vom Arp).
+  Dieser Ton ist die Eins von Takt 1. Die Aufnahme läuft genau über alle Takte, danach spielt
+  die Schleife von selbst weiter. Overdub startet wie bisher sofort im laufenden Takt.
 * **Ohne Vorzähler**: Play bei leerem Looper startet nur den Click, Record nimmt dann sofort im
   Takt auf (Overdub).
 * **Takte** (Vor/Zurück am Controller, „Takt −/+“ in der Web-UI): auch während die Schleife läuft.
@@ -431,11 +432,13 @@ Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
   Drum-Machine o.ä., die MIDI-Clock schickt (z.B. an den MIDI-In der Soundkarte; pynth hört auf
   allen MIDI-Eingängen). Das Tempo wird über zwei Schläge geglättet, der BPM-Regler zeigt es
   gerundet. Start/Continue der Drum-Machine = Looper Play, Stop = Looper Stop. Der Looper bleibt
-  im Takt: der Vorzähler endet auf der nächsten Eins der Drum-Machine, Play springt an die
-  passende Stelle im Takt, kleine Abweichungen werden sanft nachgezogen. Kommt keine Clock
-  mehr, läuft er mit dem BPM-Regler weiter.
+  im Takt: Play springt an die passende Stelle im Takt, kleine Abweichungen werden sanft
+  nachgezogen. Record wartet auch hier auf den ersten Ton, die Schleife beginnt aber auf der
+  Eins des Takts der Drum-Machine, in dem der Ton liegt (der Ton bleibt an seiner Stelle).
+  Kommt er bis eine Sechzehntel vor der nächsten Eins, zählt er als „auf der Eins“ und die
+  Aufnahme startet dort. Kommt keine Clock mehr, läuft er mit dem BPM-Regler weiter.
 * **Click** (Metronom): Klick auf jeden Schlag, die Eins höher und lauter. An/Aus und Lautstärke
-  im Bereich „Looper“, beides per „L“ auf einen Knob legbar. Der Vorzähler klickt immer.
+  im Bereich „Looper“, beides per „L“ auf einen Knob legbar. Bis zum ersten Ton klickt nichts.
 * **Quantisierung** (aus / 1/4 / 1/8 / 1/16) wirkt auf die ganze Schleife, auch auf schon
   Aufgenommenes, und lässt sich jederzeit ändern: gespeichert wird das Original-Timing, gespielt
   wird eine aufs Raster gerückte Fassung. Der Anschlag rückt aufs Raster, das Loslassen um
