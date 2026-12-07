@@ -53,10 +53,12 @@ def log_startup(stage: str, t_import: float):
 def parse_args():
     ap = argparse.ArgumentParser(prog="pynth", description="Raspberry-Pi-Synth")
     ap.add_argument("--samplerate", type=int, default=44100)
-    ap.add_argument("--blocksize", type=int, default=512,
-                    help="Samples pro Audio-Block (kleiner = weniger Latenz, mehr Underrun-Risiko)")
-    ap.add_argument("--latency", default="high",
-                    help="ALSA-Puffer: 'low', 'high' oder Sekunden (z.B. 0.03). Mehr = sicherer, aber traeger")
+    ap.add_argument("--blocksize", type=int, default=None,
+                    help="Samples pro Audio-Block (kleiner = weniger Latenz, mehr Underrun-Risiko). "
+                         "Standard je nach Karte: 256 extern (DAC-HAT, USB), 512 eingebaut")
+    ap.add_argument("--latency", default=None,
+                    help="ALSA-Puffer: 'low', 'high' oder Sekunden (z.B. 0.03). Mehr = sicherer, aber traeger. "
+                         "Standard je nach Karte: 'low' extern, 'high' eingebaut")
     ap.add_argument("--rt-prio", type=int, default=70,
                     help="Echtzeit-Prioritaet des Audio-Threads (SCHED_FIFO 1-95, 0 = aus)")
     ap.add_argument("--device", default=None, help="Audio-Geraet (Name oder Index, siehe --list-devices)")
@@ -131,7 +133,7 @@ def bench(args):
 
 def render_demo(args, params):
     eng = Engine(params, args.samplerate)
-    n, sr = args.blocksize, args.samplerate
+    n, sr = args.blocksize or 512, args.samplerate
     chunks = []
     script = [(0.0, "on", [57, 60, 64]), (1.5, "off", [57, 60, 64]),
               (2.0, "on", [53, 57, 60, 65]), (3.5, "off", [53, 57, 60, 65]),

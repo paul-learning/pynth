@@ -98,8 +98,8 @@ Nützliche Optionen:
 
 | Option | Zweck |
 |---|---|
-| `--blocksize 1024` | Samples pro Block (Standard 512 = 12 ms) |
-| `--latency low` | ALSA-Puffer kleiner (`low`, `high` = Standard, oder Sekunden) |
+| `--blocksize 1024` | Samples pro Block (Standard je nach Karte: 256 = 6 ms extern, 512 = 12 ms eingebaut) |
+| `--latency low` | ALSA-Puffer (`low`, `high` oder Sekunden; Standard: `low` extern, `high` eingebaut) |
 | `--rt-prio 0` | Echtzeit-Priorität des Audio-Threads aus (Standard 70) |
 | `--device Scarlett` | Audio-Gerät per Name (oder Teil davon, `--list-devices`); die Wahl in der Web-UI geht vor |
 | `--channels 2` | Kanalzahl zuerst probieren (kann ein Interface sie nicht, nimmt pynth 2 bzw. alle) |
@@ -109,7 +109,7 @@ Nützliche Optionen:
 | `--led off` | Status-LED nicht benutzen (Standard: ACT bzw. led0) |
 | `--allow-host synth.lan` | weiterer Name für die Web-UI (mehrfach möglich, siehe unten) |
 
-Autostart: siehe `deploy/pynth.service` (Kommentar oben in der Datei, startet mit `--blocksize 512`).
+Autostart: siehe `deploy/pynth.service` (Kommentar oben in der Datei, Puffer je nach Karte, siehe Audio-Ausgang).
 
 ## Startzeit und Status-LED
 
@@ -158,6 +158,11 @@ nimmt die erste externe Karte (USB-Interface wie Scarlett 4i4, DAC-HAT), sonst d
 Start eingesteckt: „Neu suchen“ (kurz still). Geht eine Karte nicht, spielt pynth über den
 Systemstandard und zeigt das an. Samplerate bleibt 44,1 kHz; kann eine Karte nur ihre volle
 Kanalzahl (4i4: 4), liegt das Signal auf allen Ausgängen.
+
+**Latenz je nach Karte**: externe Karten (DAC-HAT über I2S, USB-Interface) laufen mit 256 Samples
+und kleinem ALSA-Puffer (`low`), die eingebaute Kopfhörer-Buchse, HDMI und der Systemstandard wie
+bisher mit 512 und `high`. Block und Latenz stehen unter **System** in der Diagnose. Steigen dort
+die Underruns (Knackser), `--blocksize 512 --latency high` in `deploy/pynth.service` anhängen.
 
 **Mithören** (z.B. Drum Machine an den Eingängen der Scarlett): unter dem Audio-Ausgang ein
 Häkchen je Eingang der Karte, gemerkt in `audio.json`. pynth mischt die angehakten Eingänge
