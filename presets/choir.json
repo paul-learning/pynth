@@ -1,0 +1,58 @@
+{
+  "name": "Choir",
+  "osc1": {
+    "wave": "saw",
+    "octave": 0
+  },
+  "osc2": {
+    "wave": "saw",
+    "octave": 0,
+    "detune": 14.0
+  },
+  "bend": {
+    "range": 2
+  },
+  "noise": {
+    "type": "pink"
+  },
+  "voice": {
+    "mode": "poly",
+    "legato": "on"
+  },
+  "glide": {
+    "time": 0.0
+  },
+  "mix": {
+    "osc1": 0.5,
+    "osc2": 0.5,
+    "noise": 0.04
+  },
+  "master": {
+    "volume": 0.65
+  },
+  "env": {
+    "attack": 0.45,
+    "decay": 1.2,
+    "sustain": 0.9,
+    "release": 2.2
+  },
+  "filter": {
+    "cutoff": 1300.0,
+    "resonance": 0.35,
+    "drive": 0.0,
+    "env_amount": 0.08
+  },
+  "lfo": {
+    "wave": "sine",
+    "target": "pitch",
+    "rate": 5.0,
+    "depth": 0.05
+  },
+  "fx": {
+    "delay": 0.0,
+    "delay_time": 0.35,
+    "reverb_mix": 0.55,
+    "reverb_size": 0.9,
+    "analog": 0.8
+  }
+}
