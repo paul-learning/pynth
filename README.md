@@ -98,7 +98,7 @@ Nützliche Optionen:
 
 | Option | Zweck |
 |---|---|
-| `--blocksize 1024` | Samples pro Block (Standard je nach Karte: 256 = 6 ms extern, 512 = 12 ms eingebaut) |
+| `--blocksize 1024` | Samples pro Block (Standard 512 = 12 ms) |
 | `--latency low` | ALSA-Puffer (`low`, `high` oder Sekunden; Standard: `low` extern, `high` eingebaut) |
 | `--rt-prio 0` | Echtzeit-Priorität des Audio-Threads aus (Standard 70) |
 | `--device Scarlett` | Audio-Gerät per Name (oder Teil davon, `--list-devices`); die Wahl in der Web-UI geht vor |
@@ -159,10 +159,13 @@ Start eingesteckt: „Neu suchen“ (kurz still). Geht eine Karte nicht, spielt 
 Systemstandard und zeigt das an. Samplerate bleibt 44,1 kHz; kann eine Karte nur ihre volle
 Kanalzahl (4i4: 4), liegt das Signal auf allen Ausgängen.
 
-**Latenz je nach Karte**: externe Karten (DAC-HAT über I2S, USB-Interface) laufen mit 256 Samples
-und kleinem ALSA-Puffer (`low`), die eingebaute Kopfhörer-Buchse, HDMI und der Systemstandard wie
-bisher mit 512 und `high`. Block und Latenz stehen unter **System** in der Diagnose. Steigen dort
-die Underruns (Knackser), `--blocksize 512 --latency high` in `deploy/pynth.service` anhängen.
+**Latenz je nach Karte**: externe Karten (DAC-HAT über I2S, USB-Interface) laufen mit kleinem
+ALSA-Puffer (`low`), die eingebaute Kopfhörer-Buchse, HDMI und der Systemstandard wie bisher mit
+`high`; der Block ist immer 512 Samples (256 waren auf dem Pi zu knapp). Kommen mit `low` mehr als
+5 Underruns pro Minute (Knackser), schaltet pynth die Karte bis zum nächsten Start selbst auf `high`
+(kurz still, steht im Log). Block und Latenz stehen unter **System** in der Diagnose. Knackst es
+trotzdem: `vcgencmd get_throttled` prüfen (alles außer `0x0` heißt Unterspannung oder gedrosselte
+CPU, dann hilft nur ein stärkeres Netzteil).
 
 **Mithören** (z.B. Drum Machine an den Eingängen der Scarlett): unter dem Audio-Ausgang ein
 Häkchen je Eingang der Karte, gemerkt in `audio.json`. pynth mischt die angehakten Eingänge

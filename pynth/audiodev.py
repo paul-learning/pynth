@@ -10,9 +10,12 @@ Kanaele: manche Karten nehmen nur ihre volle Kanalzahl an (die Scarlett 4i4 hat 
 ein DAC-HAT nur Stereo). Darum der Reihe nach: --channels (mono zuerst als Stereo, das geht fast
 ueberall), dann 2, dann alle Ausgaenge der Karte; das Signal liegt auf allen Kanaelen.
 
-Puffer (Latenz): externe Karten (DAC-HAT ueber I2S, USB-Interface) laufen mit FAST (256 Samples,
-ALSA-Puffer "low", etwa halb so viel Verzoegerung), eingebaute Ausgaenge und der Systemstandard
-mit SAFE (512, "high") wie bisher. --blocksize/--latency auf der Kommandozeile gelten fuer alle.
+Puffer (Latenz): externe Karten (DAC-HAT ueber I2S, USB-Interface) laufen mit FAST (512 Samples,
+ALSA-Puffer "low"), eingebaute Ausgaenge und der Systemstandard mit SAFE (512, "high") wie bisher.
+256 Samples (5,8 ms) waren zu knapp: haelt ein anderer Thread den GIL ein paar ms, reisst der Block
+(Underruns auf dem Pi mit DAC Pro). Kommen trotzdem Underruns (UNDERRUN_LIMIT in UNDERRUN_WINDOW s),
+schaltet check_underruns() die Karte bis zum naechsten Start auf SAFE (kurz still).
+--blocksize/--latency auf der Kommandozeile gelten fuer alle und schalten nichts um.
 
 Mithoeren: Eingaenge der gewaehlten Karte (z.B. Drum Machine an der Scarlett) mischt pynth in den
 Ausgang, pro Eingang ein Haekchen (gemerkt in audio.json). Dafuer laeuft der Stream dann als
@@ -41,7 +44,9 @@ log = logging.getLogger("pynth.audio")
 AUTO = "auto"
 BUILTIN = ("bcm2835", "hdmi")          # eingebaute Ausgaenge: nur, wenn nichts anderes da ist
 SAFE = (512, "high")                   # eingebaut (Kopfhoerer-Buchse, HDMI) und Systemstandard
-FAST = (256, "low")                    # externe Karte: DAC-HAT, USB-Interface
+FAST = (512, "low")                    # externe Karte: DAC-HAT, USB-Interface
+UNDERRUN_LIMIT = 5                     # so viele Underruns ...
+UNDERRUN_WINDOW = 60.0                 # ... in so vielen Sekunden: auf SAFE umschalten
 _HW = re.compile(r"\s*\(hw:\d+,\d+\)\s*$")
 
 
@@ -79,10 +84,10 @@ def pick(devices, choice: str | None) -> int | None:
     return None
 
 
-def buffer_for(name: str | None, blocksize: int | None = None, latency=None) -> tuple:
+def buffer_for(name: str | None, blocksize: int | None = None, latency=None, safe: bool = False) -> tuple:
     """(blocksize, latency) fuer ein Geraet (None = Systemstandard). Vorgaben aus der Kommandozeile
-    gehen vor, sonst FAST fuer externe Karten und SAFE fuer eingebaute."""
-    auto = FAST if name is not None and not is_builtin(name) else SAFE
+    gehen vor, sonst FAST fuer externe Karten und SAFE fuer eingebaute (oder nach Underruns: safe)."""
+    auto = FAST if name is not None and not is_builtin(name) and not safe else SAFE
     return (blocksize or auto[0], latency if latency is not None else auto[1])
 
 
@@ -127,6 +132,9 @@ class AudioOut:
         self.audio_info = audio_info
         self.channels = channels
         self.blocksize, self.latency = blocksize, latency      # None: je nach Karte (buffer_for)
+        self.safe = False                   # nach zu vielen Underruns: SAFE bis zum Neustart
+        self.buffer: tuple | None = None    # (blocksize, latency) des laufenden Streams
+        self._underruns: list = []          # [(Zeit, Zaehlerstand)] im Fenster UNDERRUN_WINDOW
         st = load_json(self.file)
         saved = st.get("device") if isinstance(st, dict) else None
         self.choice = str(saved) if saved else (device_arg or AUTO)
@@ -154,6 +162,7 @@ class AudioOut:
         choice = str(choice or AUTO).strip() or AUTO
         with self._lock:
             self.choice = choice
+            self.safe = False                  # andere Karte: wieder mit FAST versuchen
             self._save()
             self._reopen(rescan=True)
             return self._info()
@@ -191,6 +200,23 @@ class AudioOut:
         with self._lock:
             return self._info()
 
+    def check_underruns(self, count: int, now: float) -> bool:
+        """Aus der Hauptschleife (alle paar s): count = Underruns seit Start (engine.stats).
+        Zu viele im Fenster und der Stream laeuft mit FAST: auf SAFE umschalten. -> True, wenn umgeschaltet."""
+        with self._lock:
+            hist = self._underruns
+            hist.append((now, count))
+            while hist and hist[0][0] < now - UNDERRUN_WINDOW:
+                hist.pop(0)
+            fixed = self.blocksize is not None or self.latency is not None     # Kommandozeile
+            if fixed or self.buffer != FAST or self.stream is None or count - hist[0][1] < UNDERRUN_LIMIT:
+                return False
+            log.warning("%d Underruns in %.0f s mit %d Samples/%s: schalte auf %d/%s",
+                        count - hist[0][1], now - hist[0][0], *FAST, *SAFE)
+            self.safe = True
+            self._reopen(rescan=False)
+            return True
+
     # --- intern, nur mit _lock ---
     def _save(self):
         save_json(self.file, {"device": self.choice, "monitor": self.monitored})
@@ -219,7 +245,7 @@ class AudioOut:
         for dev in tries:
             maxc = self.devices[dev]["max_output_channels"] if dev is not None else 2
             bs, lat_arg = buffer_for(self.devices[dev]["name"] if dev is not None else None,
-                                     self.blocksize, self.latency)
+                                     self.blocksize, self.latency, self.safe)
             n_in = int(self.devices[dev].get("max_input_channels", 0)) if dev is not None else 0
             want = n_in > 0 and (self.want_inputs or any(i < n_in for i in self.monitored))
             monitors = [Monitor(n_in, self.monitored), None] if want else [None]
@@ -232,6 +258,8 @@ class AudioOut:
                                 f" und {mon.inputs} Eingaengen" if mon else "", e)
                     continue
                 self.monitor, self.inputs = mon, n_in
+                self.buffer = (bs, lat_arg)
+                self._underruns.clear()                 # neuer Stream: neu zaehlen
                 real = dev if dev is not None else getattr(self.stream, "device", None)
                 name = (self.devices[real]["name"] if isinstance(real, int) and 0 <= real < len(self.devices)
                         else "Systemstandard")
