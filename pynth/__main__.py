@@ -55,7 +55,7 @@ def parse_args():
     ap.add_argument("--samplerate", type=int, default=44100)
     ap.add_argument("--blocksize", type=int, default=None,
                     help="Samples pro Audio-Block (kleiner = weniger Latenz, mehr Underrun-Risiko). "
-                         "Standard je nach Karte: 256 extern (DAC-HAT, USB), 512 eingebaut")
+                         "Standard je nach Karte: 512 ueberall")
     ap.add_argument("--latency", default=None,
                     help="ALSA-Puffer: 'low', 'high' oder Sekunden (z.B. 0.03). Mehr = sicherer, aber traeger. "
                          "Standard je nach Karte: 'low' extern, 'high' eingebaut")

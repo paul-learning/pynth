@@ -44,3 +44,4 @@ Eine Zeile pro wiederkehrender Fehlerart, max. 50 Zeilen.
 - HTTP/Keep-Alive: `web.py` braucht TCP_NODELAY (`disable_nagle_algorithm`), sonst kommt jede Antwort ~40 ms zu spaet (Nagle + Delayed ACK). Test: `test_keepalive_antwort_ohne_nagle_verzoegerung`.
 - sounddevice: Duplex-Stream (`sd.Stream`) liefert `latency` als (Eingang, Ausgang); Fakes in Tests muessen das nachbilden, sonst merkt CI nichts.
 - Neue Start-Presets vor `pytest` committen: Tests mit dem echten Repo starten `datadir.prepare`, das verschiebt unversionierte `presets/*.json` in einen Datenordner (sie sind dann weg).
+- Audio-Block unter 512 Samples (#122: 256) knackt auf dem Pi: andere Python-Threads halten den GIL bis ~5 ms, das frisst einen 5,8-ms-Block. Kleinere Latenz nur ueber den ALSA-Puffer (`low`), nicht ueber den Block.

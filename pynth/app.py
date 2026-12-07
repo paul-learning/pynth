@@ -343,6 +343,8 @@ def run(app: App, led, log_startup):
             params.dirty = False
             app.save_state()
         app.loop_file.save()                           # Looper-Schleife, nur wenn geaendert
+        if app.audio:                                  # zu viele Underruns: groesserer Puffer
+            app.audio.check_underruns(app.engine.stats["underruns"], time.monotonic())
     log.info("Beende ...")
     if app.recorder:
         app.recorder.stop()
