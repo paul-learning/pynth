@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import events
+from .audiodev import SAFE, AudioOut
 from .datadir import default_dir, prepare
 from .engine import Engine
 from .events import EventBus
@@ -163,8 +164,9 @@ def build(args) -> App:
         engine.clock = MidiClock(params, engine.looper_cmd)    # Looper-Takt von der Drum-Machine
         midi.on_clock = engine.clock.message
 
-    audio_info = {"samplerate": args.samplerate, "blocksize": args.blocksize,
-                  "latency_ms": round(args.blocksize / args.samplerate * 1000), "audio": "aus"}
+    bs = args.blocksize or SAFE[0]                      # bis der Stream laeuft (audiodev.buffer_for)
+    audio_info = {"samplerate": args.samplerate, "blocksize": bs,
+                  "latency_ms": round(bs / args.samplerate * 1000), "audio": "aus"}
     app = App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file, reporter)
     app.recorder = Recorder(data / "recordings", args.samplerate,
                             publish=lambda info: bus.publish(events.RECORDER, info),
@@ -257,23 +259,25 @@ def start_audio(app: App, log_startup):
     """Soundkarte starten (oder ohne Soundkarte die Engine trotzdem takten). Waehlt per Name, siehe audiodev."""
     args, engine, audio_info = app.args, app.engine, app.audio_info
     if args.no_audio:
+        bs = args.blocksize or SAFE[0]
+
         def dummy_audio():
             while True:
-                app.recorder.push(engine.render(args.blocksize))
-                time.sleep(args.blocksize / args.samplerate)
+                app.recorder.push(engine.render(bs))
+                time.sleep(bs / args.samplerate)
         threading.Thread(target=dummy_audio, name="dummy-audio", daemon=True).start()
         return
 
     sd = import_sounddevice()
     app.audio_report.rt_prio = args.rt_prio
     try:
-        latency = float(args.latency)
+        latency = float(args.latency) if args.latency is not None else None
     except ValueError:
         latency = args.latency
 
-    def open_stream(device, ch, monitor=None):
+    def open_stream(device, ch, monitor, blocksize, latency):
         cb = make_callback(engine, ch, app.audio_report, monitor, app.recorder)
-        common = dict(samplerate=args.samplerate, blocksize=args.blocksize, latency=latency,
+        common = dict(samplerate=args.samplerate, blocksize=blocksize, latency=latency,
                       dtype="float32", callback=cb)
         if monitor is None:
             stream = sd.OutputStream(channels=ch, device=device, **common)
@@ -290,9 +294,9 @@ def start_audio(app: App, log_startup):
         sd._terminate()
         sd._initialize()
 
-    from .audiodev import AudioOut
     app.audio = AudioOut(app.data / "audio.json", open_stream, sd.query_devices, rescan, audio_info,
-                         channels=args.channels, device_arg=args.device)
+                         channels=args.channels, device_arg=args.device,
+                         blocksize=args.blocksize, latency=latency)
     try:
         app.audio.start()
     except Exception:

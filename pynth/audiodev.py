@@ -6,9 +6,13 @@ Gemerkt wird der Name ohne Kartennummer ("Scarlett 4i4 USB: Audio"), denn die Nu
 "auto" (Standard): die erste externe Karte (USB, DAC-HAT), sonst der Systemstandard wie bisher.
 Eingebaut sind bcm2835 (Kopfhoerer-Buchse) und HDMI, die zaehlen nicht als extern.
 
-Kanaele: manche Karten nehmen nur ihre volle Kanalzahl an (die Scarlett 4i4 hat 4 Ausgaenge).
-Darum der Reihe nach: --channels, dann 2, dann alle Ausgaenge der Karte; das Signal liegt
-auf allen Kanaelen (bei der 4i4 also auch auf 1/2 und dem Kopfhoerer).
+Kanaele: manche Karten nehmen nur ihre volle Kanalzahl an (die Scarlett 4i4 hat 4 Ausgaenge,
+ein DAC-HAT nur Stereo). Darum der Reihe nach: --channels (mono zuerst als Stereo, das geht fast
+ueberall), dann 2, dann alle Ausgaenge der Karte; das Signal liegt auf allen Kanaelen.
+
+Puffer (Latenz): externe Karten (DAC-HAT ueber I2S, USB-Interface) laufen mit FAST (256 Samples,
+ALSA-Puffer "low", etwa halb so viel Verzoegerung), eingebaute Ausgaenge und der Systemstandard
+mit SAFE (512, "high") wie bisher. --blocksize/--latency auf der Kommandozeile gelten fuer alle.
 
 Mithoeren: Eingaenge der gewaehlten Karte (z.B. Drum Machine an der Scarlett) mischt pynth in den
 Ausgang, pro Eingang ein Haekchen (gemerkt in audio.json). Dafuer laeuft der Stream dann als
@@ -36,6 +40,8 @@ log = logging.getLogger("pynth.audio")
 
 AUTO = "auto"
 BUILTIN = ("bcm2835", "hdmi")          # eingebaute Ausgaenge: nur, wenn nichts anderes da ist
+SAFE = (512, "high")                   # eingebaut (Kopfhoerer-Buchse, HDMI) und Systemstandard
+FAST = (256, "low")                    # externe Karte: DAC-HAT, USB-Interface
 _HW = re.compile(r"\s*\(hw:\d+,\d+\)\s*$")
 
 
@@ -73,10 +79,19 @@ def pick(devices, choice: str | None) -> int | None:
     return None
 
 
+def buffer_for(name: str | None, blocksize: int | None = None, latency=None) -> tuple:
+    """(blocksize, latency) fuer ein Geraet (None = Systemstandard). Vorgaben aus der Kommandozeile
+    gehen vor, sonst FAST fuer externe Karten und SAFE fuer eingebaute."""
+    auto = FAST if name is not None and not is_builtin(name) else SAFE
+    return (blocksize or auto[0], latency if latency is not None else auto[1])
+
+
 def channel_options(requested: int, max_out: int) -> list[int]:
-    """Kanalzahlen zum Ausprobieren, z.B. (1, 4) -> [1, 2, 4]."""
+    """Kanalzahlen zum Ausprobieren, z.B. (1, 4) -> [2, 1, 4]. Mono zuerst als Stereo, weil viele
+    Karten (DAC-HAT) nur Stereo annehmen; das Signal liegt ohnehin auf allen Kanaelen."""
     res = []
-    for c in (requested, 2, max_out):
+    first = (2, 1) if requested == 1 and max_out >= 2 else (requested,)
+    for c in (*first, 2, max_out):
         if 1 <= c <= max(max_out, 1) and c not in res:
             res.append(c)
     return res
@@ -101,16 +116,17 @@ class Monitor:
 class AudioOut:
     """Haelt den sounddevice-Stream und oeffnet ihn bei einer neuen Wahl neu.
 
-    open_stream(device, channels, monitor) -> Stream (gestartet), wirft bei Fehler.
+    open_stream(device, channels, monitor, blocksize, latency) -> Stream (gestartet), wirft bei Fehler.
     monitor: None (nur Ausgang) oder Monitor (Duplex mit monitor.inputs Eingaengen).
     query() -> Geraeteliste wie sd.query_devices(); rescan() liest die Karten neu (nur ohne offenen Stream)."""
 
     def __init__(self, file: Path, open_stream, query, rescan, audio_info: dict, channels: int = 1,
-                 device_arg: str | None = None):
+                 device_arg: str | None = None, blocksize: int | None = None, latency=None):
         self.file = Path(file)
         self._open_stream, self._query, self._rescan = open_stream, query, rescan
         self.audio_info = audio_info
         self.channels = channels
+        self.blocksize, self.latency = blocksize, latency      # None: je nach Karte (buffer_for)
         st = load_json(self.file)
         saved = st.get("device") if isinstance(st, dict) else None
         self.choice = str(saved) if saved else (device_arg or AUTO)
@@ -202,12 +218,14 @@ class AudioOut:
         self.monitor, self.inputs = None, 0
         for dev in tries:
             maxc = self.devices[dev]["max_output_channels"] if dev is not None else 2
+            bs, lat_arg = buffer_for(self.devices[dev]["name"] if dev is not None else None,
+                                     self.blocksize, self.latency)
             n_in = int(self.devices[dev].get("max_input_channels", 0)) if dev is not None else 0
             want = n_in > 0 and (self.want_inputs or any(i < n_in for i in self.monitored))
             monitors = [Monitor(n_in, self.monitored), None] if want else [None]
             for mon, ch in [(m, c) for m in monitors for c in channel_options(self.channels, maxc)]:
                 try:
-                    self.stream = self._open_stream(dev, ch, mon)
+                    self.stream = self._open_stream(dev, ch, mon, bs, lat_arg)
                 except Exception as e:     # noqa: BLE001 - naechste Kanalzahl / ohne Eingang / Systemstandard
                     log.warning("Audio-Geraet %s mit %d Kanaelen%s geht nicht: %s",
                                 dev if dev is None else self.devices[dev]["name"], ch,
@@ -219,6 +237,7 @@ class AudioOut:
                         else "Systemstandard")
                 self.audio_info["audio"] = name
                 self.audio_info["channels"] = ch
+                self.audio_info["blocksize"] = bs
                 lat = self.stream.latency       # Duplex-Stream: (Eingang, Ausgang)
                 lat = float(lat[-1] if isinstance(lat, (tuple, list)) else lat)
                 self.audio_info["latency_ms"] = round(lat * 1000)
@@ -227,8 +246,8 @@ class AudioOut:
                                      name=base_name(self.devices[idx]["name"]))
                 elif want and mon is None and self.monitored:
                     self.error = Msg("Mithören geht mit dieser Karte nicht")
-                log.info("Audio laeuft: %s, %d Kanaele, Ausgabe-Latenz %.0f ms",
-                         name, ch, lat * 1000)
+                log.info("Audio laeuft: %s, %d Kanaele, Block %d, Ausgabe-Latenz %.0f ms",
+                         name, ch, bs, lat * 1000)
                 return True
         self.audio_info["audio"] = "aus"
         self.error = Msg("Kein Audio-Ausgang geht")

@@ -1,7 +1,7 @@
 """Audio-Ausgang waehlen (audiodev.py): per Name statt Kartennummer, USB bevorzugt, Kanal-Fallback."""
 import json
 
-from pynth.audiodev import AudioOut, base_name, channel_options, pick
+from pynth.audiodev import FAST, SAFE, AudioOut, base_name, buffer_for, channel_options, pick
 
 ONBOARD = [
     {"name": "bcm2835 Headphones: - (hw:0,0)", "max_output_channels": 8},
@@ -15,8 +15,9 @@ SCARLETT = {"name": "Scarlett 4i4 USB: Audio (hw:3,0)", "max_output_channels": 4
 class FakeStream:
     latency = 0.02
 
-    def __init__(self, device, ch, monitor=None):
+    def __init__(self, device, ch, monitor=None, blocksize=None, latency=None):
         self.device, self.channels, self.monitor, self.closed = device, ch, monitor, False
+        self.blocksize, self.latency_arg = blocksize, latency
         if monitor is not None:                 # wie sounddevice: Duplex-Stream meldet (Eingang, Ausgang)
             self.latency = (0.03, 0.02)
 
@@ -30,10 +31,10 @@ class FakeStream:
 def make(tmp_path, devices, accept=lambda dev, ch, mon: True, **kw):
     opened, scans = [], []
 
-    def open_stream(dev, ch, monitor=None):
+    def open_stream(dev, ch, monitor, blocksize, latency):
         if not accept(dev, ch, monitor):
             raise RuntimeError("Invalid number of channels")
-        s = FakeStream(dev, ch, monitor)
+        s = FakeStream(dev, ch, monitor, blocksize, latency)
         opened.append(s)
         return s
     info = {"audio": "aus"}
@@ -61,7 +62,8 @@ def test_wahl_per_name_oder_teilname_fehlt_dann_auto():
 
 
 def test_channel_options():
-    assert channel_options(1, 4) == [1, 2, 4]
+    assert channel_options(1, 4) == [2, 1, 4]                   # mono zuerst als Stereo (DAC-HAT)
+    assert channel_options(1, 2) == [2, 1]
     assert channel_options(2, 2) == [2]
     assert channel_options(1, 1) == [1]
 
@@ -163,3 +165,32 @@ def test_duplex_latenz_ist_ein_paar(tmp_path):
     out, opened, _, info = make(tmp_path, ONBOARD + [SCARLETT])
     out.start()
     assert opened[-1].monitor is not None and info["latency_ms"] == 20
+
+
+DAC = {"name": "RPi DAC Pro: Pcm512x HiFi pcm512x-hifi-0 (hw:0,0)", "max_output_channels": 2}
+
+
+def test_puffer_je_nach_karte():
+    assert buffer_for(DAC["name"]) == FAST
+    assert buffer_for(SCARLETT["name"]) == FAST
+    assert buffer_for(ONBOARD[0]["name"]) == SAFE                # Kopfhoerer-Buchse wie bisher
+    assert buffer_for(None) == SAFE                              # Systemstandard
+    assert buffer_for(DAC["name"], 1024, "high") == (1024, "high")   # Kommandozeile geht vor
+    assert buffer_for(DAC["name"], None, 0.05) == (FAST[0], 0.05)
+
+
+def test_dac_hat_startet_mit_kleinem_puffer_in_stereo(tmp_path):
+    out, opened, _, info = make(tmp_path, [DAC] + ONBOARD, accept=lambda dev, ch, mon: ch == 2)
+    out.start()
+    s = opened[-1]
+    assert (s.device, s.channels, s.blocksize, s.latency_arg) == (0, 2, *FAST)
+    assert len(opened) == 1                                      # kein Fehlversuch mit mono
+    assert info["blocksize"] == FAST[0]
+    out.select("bcm2835 Headphones: -")                          # umschalten: wieder sicher
+    assert (opened[-1].blocksize, opened[-1].latency_arg) == SAFE and info["blocksize"] == SAFE[0]
+
+
+def test_puffer_von_der_kommandozeile_fuer_alle_karten(tmp_path):
+    out, opened, _, _ = make(tmp_path, [DAC] + ONBOARD, blocksize=512, latency="high")
+    out.start()
+    assert (opened[-1].blocksize, opened[-1].latency_arg) == (512, "high")
