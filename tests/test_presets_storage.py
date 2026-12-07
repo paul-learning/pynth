@@ -38,7 +38,7 @@ def test_builtin_presets_load(tmp_path):
     root = Path(__file__).resolve().parent.parent
     store = PresetStore(tmp_path / "presets", builtin=root / "presets")
     names = store.list()
-    assert names[0] == "Init" and len(names) == 13
+    assert names[0] == "Init" and len(names) == 14
     ps = ParamStore()
     for n in names:
         ps.load_flat(store.load(n), n)                   # alle Start-Presets laden ohne Fehler
