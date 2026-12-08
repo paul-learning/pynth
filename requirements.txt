@@ -7,4 +7,3 @@ numpy>=1.24,<3
 sounddevice>=0.4.6,<0.6
 mido>=1.3,<2
 python-rtmidi>=1.5,<2
-smbus2>=0.4,<1           # optional: Drehgeber am I2C-Bus (encoders.py), ohne laeuft pynth auch

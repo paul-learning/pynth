@@ -227,7 +227,7 @@ def test_binding_banks_press_switch_and_second_unit(tmp_path):
 
 def test_thread_without_i2c_ends_quietly():
     def no_bus():
-        raise ImportError("No module named 'smbus2'")
+        raise FileNotFoundError(2, "No such file or directory", "/dev/i2c-1")
     p = EncoderPoller((0x41,), lambda u, ev: None, bus_factory=no_bus)
     p.start()
     p._thread.join(timeout=2)
@@ -245,3 +245,22 @@ def test_thread_polls_and_stops():
         time.sleep(0.01)
     p.stop()
     assert p.units[0].online and not p._thread.is_alive()
+
+
+def test_i2c_reads_with_separate_write_and_read_without_holding_gil(monkeypatch):
+    """Register schreiben, warten, lesen; Adresse per ioctl mit Zahl (gibt den GIL frei, anders als
+    smbus2.i2c_rdwr, das bei Timeouts Web und Audio bis zu 1 s anhielt)."""
+    calls = []
+    monkeypatch.setattr(encoders.os, "open", lambda path, flags: calls.append(("open", path)) or 7)
+    monkeypatch.setattr(encoders.fcntl, "ioctl", lambda fd, req, arg: calls.append(("ioctl", req, arg)))
+    monkeypatch.setattr(encoders.os, "write", lambda fd, b: calls.append(("write", bytes(b))) or len(b))
+    monkeypatch.setattr(encoders.os, "read", lambda fd, n: calls.append(("read", n)) or bytes(range(n)))
+    i2c = encoders.I2C(1, sleep=lambda s: calls.append(("sleep", s)))
+    assert i2c.read(0x41, 0x50, 1) == b"\x00"
+    assert i2c.read(0x41, 0x04, 4) == bytes(range(4))
+    assert calls == [("open", "/dev/i2c-1"), ("ioctl", encoders.I2C_SLAVE, 0x41),
+                     ("write", b"\x50"), ("sleep", encoders.WRITE_GAP), ("read", 1), ("sleep", encoders.READ_GAP),
+                     ("write", b"\x04"), ("sleep", encoders.WRITE_GAP), ("read", 4), ("sleep", encoders.READ_GAP)]
+    monkeypatch.setattr(encoders.os, "read", lambda fd, n: b"")
+    with pytest.raises(OSError):
+        i2c.read(0x41, 0x60, 1)
