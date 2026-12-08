@@ -72,7 +72,8 @@ function buildLive() {
   bank.params.forEach((pid, i) => {
     const pk = pid && ctrl.takeover === 'pickup'
       ? `<span class="pk ${ctrl.picked[i] ? 'ok' : 'no2'}">${tr(ctrl.picked[i] ? '● greift' : '○ abholen')}</span>` : '';
-    addTile(grid, pid, i, pk);
+    const t = addTile(grid, pid, i, pk);
+    if (i >= 4) t.classList.add('pale');   // Encoder-Ansicht: Knopf 5-8 heller, wie die LEDs
   });
 }
 hook('ctrl', buildLive);

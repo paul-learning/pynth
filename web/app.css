@@ -35,6 +35,7 @@
   .key.down { background:var(--acc) !important; }
   #midiinfo { color:var(--dim); font-size:12px; padding:0 14px 10px; }
   :root { --b0:#f0a03c; --b1:#4cb3e6; --b2:#8fd14f; --b3:#e66fb3; }
+  :root { --b0p:#f8d09e; --b1p:#a6d9f2; --b2p:#c7e8a7; --b3p:#f2b7d9; }   /* heller: Knopf 5-8 (encoders.pale) */
   #bankpill { padding:6px 14px; border-radius:14px; background:var(--bank, var(--acc)); color:#111; font-weight:700;
               font-size:15px; transition:background .15s; }
   #bankpill.flash { animation:flash .4s; }
@@ -175,6 +176,8 @@
   body.enc .lk .opts span { font-size:clamp(13px, calc(1.8 * var(--u)), 24px); }
   body.enc .lk .opts span:not(.on) { display:none; }
   body.enc.touch .lk .opts span:not(.on) { display:block; }
+  body.enc #live:not(.glob) .lk.pale { --bank:var(--bp); }
+  body.enc .lk:nth-child(5) { margin-left:10px; }   /* Luecke zwischen 1-4 und 5-8 */
   #encbtn.on, #kbbtn.on { background:var(--acc); border-color:var(--acc); color:#111; }
   /* Ebene global (Schalter auf 0): weiss statt Bankfarbe, Bank-Knöpfe aus */
   #live.glob { --bank:#e8e8e8; }

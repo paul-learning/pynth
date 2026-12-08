@@ -323,6 +323,8 @@ def test_bank_colors_match_web_ui():
     css = (Path(__file__).resolve().parent.parent / "web" / "app.css").read_text()
     web = dict(re.findall(r"--b([0-3]):(#[0-9a-fA-F]{6})", css))
     assert [web[str(i)].lower() for i in range(4)] == list(encoders.BANK_COLORS)
+    pale = dict(re.findall(r"--b([0-3])p:(#[0-9a-fA-F]{6})", css))
+    assert [pale[str(i)].lower() for i in range(4)] == [encoders.pale(c) for c in encoders.BANK_COLORS]
 
 
 def test_leds_show_bank_color_and_are_written_only_on_change(tmp_path):
@@ -343,8 +345,11 @@ def test_leds_show_bank_color_and_are_written_only_on_change(tmp_path):
     p._bus = bus
     p.poll_once()
     orange = bytes(encoders.rgb(encoders.BANK_COLORS[0]))
+    pale = bytes(encoders.rgb(encoders.pale(encoders.BANK_COLORS[0])))   # Knopf 5-8 heller
     green = bytes(encoders.rgb(encoders.SWITCH_BANKS))
-    assert bus.writes == [(0x41, 0x70 + 3 * i, orange) for i in range(8)] + [(0x41, 0x70 + 24, green)]
+    assert pale != orange
+    assert bus.writes == ([(0x41, 0x70 + 3 * i, orange) for i in range(4)]
+                          + [(0x41, 0x70 + 3 * i, pale) for i in range(4, 8)] + [(0x41, 0x70 + 24, green)])
     assert max(orange) <= 255 * encoders.LED_BRIGHTNESS + 1        # gedimmt
     bus.writes.clear()
     p.poll_once()
@@ -352,7 +357,8 @@ def test_leds_show_bank_color_and_are_written_only_on_change(tmp_path):
     c.set_bank(1)
     p.poll_once()
     blue = bytes(encoders.rgb(encoders.BANK_COLORS[1]))
-    assert len(bus.writes) == 8 and all(w[2] == blue for w in bus.writes)   # Schalter bleibt gruen
+    pale_blue = bytes(encoders.rgb(encoders.pale(encoders.BANK_COLORS[1])))
+    assert [w[2] for w in bus.writes] == [blue] * 4 + [pale_blue] * 4      # Schalter bleibt gruen
 
 
 
