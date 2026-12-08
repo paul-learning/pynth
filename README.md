@@ -299,9 +299,9 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
   `dtparam=i2c_arm_baudrate=50000` (bei 100 kHz laufen Abfragen der Einheit in Timeouts),
   `~/pynth_venv/bin/pip install -r requirements.txt` (bringt `smbus2`) und `sudo usermod -aG i2c pynth` (Dienst-Benutzer darf an den Bus).
 * Die Einheit ist empfindlich: gelesen wird in einem eigenen Thread, immer „Register schreiben,
-  5 ms warten, lesen“ und 20 ms Pause nach jedem Zugriff. Zuerst alle Zähler am Stück, klappt das
-  nicht, einzeln (dann reagiert sie träger, Log: „lese einzeln“). Nach einem Fehler wartet pynth
-  immer länger (bis 30 s) und liest danach neu ein, ohne dass ein Regler springt. Hängt die
+  5 ms warten, lesen“ und 20 ms Pause nach jedem Zugriff, jeder Zähler und jede Taste einzeln
+  (Lesen am Stück hängt die Einheit auf). Eine Runde über alles dauert so etwa 0,4 s. Nach einem
+  Fehler wartet pynth immer länger (2 s bis 30 s) und liest danach neu ein, ohne dass ein Regler springt. Hängt die
   Einheit nach vielen Timeouts ganz, hilft nur Aus- und Einstecken.
 
 ## WLAN: Hotspot und WLAN-Wechsel
