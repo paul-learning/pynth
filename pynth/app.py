@@ -169,14 +169,14 @@ def build(args) -> App:
     audio_info = {"samplerate": args.samplerate, "blocksize": bs,
                   "latency_ms": round(bs / args.samplerate * 1000), "audio": "aus"}
     app = App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file, reporter)
-    app.encoders = build_encoders(args, controller)
+    app.encoders = build_encoders(args, controller, panic=engine.panic)
     app.recorder = Recorder(data / "recordings", args.samplerate,
                             publish=lambda info: bus.publish(events.RECORDER, info),
                             inputs=lambda: app.audio.open_inputs() if app.audio else 0)
     return app
 
 
-def build_encoders(args, controller):
+def build_encoders(args, controller, panic=None):
     """Drehgeber-Einheiten am I2C-Bus (M5Stack 8-Encoder). None, wenn keine gewuenscht oder kein Bus."""
     from . import encoders
     from .ctrlconfig import N_PADS
@@ -186,7 +186,7 @@ def build_encoders(args, controller):
         bus = encoders.auto_bus()
     if not addrs or not encoders.available(bus):
         return None
-    return encoders.EncoderPoller(addrs, encoders.EncoderBinding(controller, N_PADS),
+    return encoders.EncoderPoller(addrs, encoders.EncoderBinding(controller, N_PADS, panic=panic),
                                   bus_factory=lambda: encoders.I2C(bus, fast=bus == encoders.OWN_BUS))
 
 

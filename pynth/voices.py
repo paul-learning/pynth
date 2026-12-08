@@ -101,10 +101,10 @@ class Voices:
 
     # ------------------------------ Zuteilung -------------------------------
     def _alloc(self, note: int, p, src: int = 0) -> Voice:
-        pool = self.list
-        for v in pool:                                  # gleiche Note -> neu anschlagen
+        for v in self.list:                             # gleiche Note -> neu anschlagen
             if v.active and v.note == note and v.src == src:
                 return v
+        pool = self.list[:max(1, min(MAX_VOICES, int(p.get("voice.count", MAX_VOICES))))]
         for v in pool:                                  # freie Stimme
             if not v.active:
                 return v
@@ -228,8 +228,9 @@ class Voices:
         r = p["env.release"] * sr
         w1, w2 = fast.WAVE_ID.get(p["osc1.wave"], 0), fast.WAVE_ID.get(p["osc2.wave"], 0)
         l1, l2 = float(p["mix.osc1"]), float(p["mix.osc2"])
-        o1 = 12 * p["osc1.octave"]
-        o2 = 12 * p["osc2.octave"] + p["osc2.detune"] / 100.0
+        tr = p.get("voice.transpose", 0)            # global, auch fuer schon klingende Noten
+        o1 = 12 * p["osc1.octave"] + tr
+        o2 = 12 * p["osc2.octave"] + p["osc2.detune"] / 100.0 + tr
         k = 440.0 / sr
         glide = p.get("glide.time", 0.0)
         gc = math.exp(-GLIDE_K * n / (glide * sr)) if glide > 0 else 0.0

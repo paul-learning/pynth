@@ -90,6 +90,10 @@ PARAMS: list[Param] = [
     Param("voice.mode", "Modus", "voice", default="poly", choices=("poly", "mono")),
     Param("voice.legato", "Legato", "voice", default="on", choices=("off", "on"), labels=("aus", "an")),
     Param("glide.time", "Glide", "voice", 0, 1, 0.0, unit="s"),
+    # Spielhilfen (nicht Teil des Klangs, z.B. Encoder-Ebene "global"): wie viele Stimmen poly
+    # spielen (1-8), und alles um Halbtoene verschieben (wirkt auch auf klingende Noten)
+    Param("voice.count", "Stimmen", "voice", 1, 8, 8, step=1, preset=False),
+    Param("voice.transpose", "Transponieren", "voice", -12, 12, 0, step=1, unit="HT", preset=False),
 
     Param("mix.osc1", "Osc 1", "mix", 0, 1, 0.6),
     Param("mix.osc2", "Osc 2", "mix", 0, 1, 0.3),

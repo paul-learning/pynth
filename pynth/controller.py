@@ -432,11 +432,18 @@ class Controller:
         if not (0 <= bank < N_PADS and 0 <= knob < N_KNOBS):
             return
         pid = self.config["banks"][bank]["params"][knob]
-        if not pid:
-            return
+        if pid:
+            self._nudge(pid, (bank, knob), detents, accel)
+
+    @_locked
+    def nudge_param(self, pid: str, detents: float, accel: float = 1.0):
+        """Wie nudge, aber fuer einen festen Regler (Encoder-Ebene "global")."""
+        if pid in self.params.params:
+            self._nudge(pid, ("param", pid), detents, accel)
+
+    def _nudge(self, pid: str, key, detents: float, accel: float):
         p = self.params.params[pid]
         cur = self.params.values[pid]
-        key = (bank, knob)
         last = self._enc.get(key)
         if last is None or last[0] != pid or last[2] != cur:     # neu oder woanders geaendert
             last = (pid, p.to_norm(cur), cur, 0.0)
