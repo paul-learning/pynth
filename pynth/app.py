@@ -92,6 +92,7 @@ class App:
     audio_report: AudioReport = field(default_factory=AudioReport)   # Fehler im Audio-Callback (#109)
     audio: object = None             # AudioOut (audiodev.py) oder None (--no-audio)
     recorder: Recorder | None = None     # Mehrspur-Aufnahme (recorder.py)
+    encoders: object = None          # EncoderPoller (encoders.py) oder None (kein I2C / --encoders off)
 
     @property
     def state_file(self) -> Path:
@@ -168,10 +169,23 @@ def build(args) -> App:
     audio_info = {"samplerate": args.samplerate, "blocksize": bs,
                   "latency_ms": round(bs / args.samplerate * 1000), "audio": "aus"}
     app = App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file, reporter)
+    app.encoders = build_encoders(args, controller)
     app.recorder = Recorder(data / "recordings", args.samplerate,
                             publish=lambda info: bus.publish(events.RECORDER, info),
                             inputs=lambda: app.audio.open_inputs() if app.audio else 0)
     return app
+
+
+def build_encoders(args, controller):
+    """Drehgeber-Einheiten am I2C-Bus (M5Stack 8-Encoder). None, wenn keine gewuenscht oder kein Bus."""
+    from . import encoders
+    from .ctrlconfig import N_PADS
+    addrs = getattr(args, "encoders", encoders.DEFAULT_ADDRESSES)     # schon geprueft (__main__)
+    bus = getattr(args, "i2c_bus", encoders.DEFAULT_BUS)
+    if not addrs or not encoders.available(bus):
+        return None
+    return encoders.EncoderPoller(addrs, encoders.EncoderBinding(controller, N_PADS),
+                                  bus_factory=lambda: encoders.I2C(bus))
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
@@ -338,6 +352,8 @@ def run(app: App, led, log_startup):
             app.looper_reporter.check()
             app.audio_report.check()
     threading.Thread(target=report, name="looper-report", daemon=True).start()
+    if app.encoders:                                   # eigener Thread, nie im Audio-Thread
+        app.encoders.start()
     while not stop.wait(5.0):                          # alle 5 s Zustand sichern, falls geaendert
         if params.dirty:
             params.dirty = False
@@ -346,6 +362,8 @@ def run(app: App, led, log_startup):
         if app.audio:                                  # zu viele Underruns: groesserer Puffer
             app.audio.check_underruns(app.engine.stats["underruns"], time.monotonic())
     log.info("Beende ...")
+    if app.encoders:
+        app.encoders.stop()
     if app.recorder:
         app.recorder.stop()
     if params.dirty:
