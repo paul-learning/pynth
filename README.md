@@ -278,6 +278,32 @@ Alle Bänke starten leer und werden selbst belegt:
 * Eingehende MIDI-Nachrichten anzeigen: `~/pynth_venv/bin/python -m pynth --midi-monitor`
   (oder `aseqdump -l` / `aseqdump -p <port>`). Die Web-UI zeigt die letzte Nachricht ebenfalls.
 
+### Encoder-Einheit am I2C-Bus (M5Stack 8-Encoder, U153)
+
+Acht Drehgeber mit Taste und ein Schalter, direkt am Pi (I2C-Bus 1, Adresse `0x41`).
+Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
+
+* **Drehen**: verstellt den Regler, der in der aktiven Bank auf Knob 1–8 liegt (dieselbe
+  Belegung wie die MIDI-Knobs, siehe Knob-Bänke). Eine Raste = 1/60 des Bereichs, also zwei
+  Umdrehungen für den ganzen Weg. Auswahl-Regler und Stufen (Wellenform, Oktave, Takte):
+  eine Raste = eine Stufe. Die Live-Ansicht zeigt die Werte mit.
+* **Gedrückt drehen**: 8-mal feiner.
+* **Knopf 1–4 tippen**: Bank 1–4 wählen (wie die Pads). Knopf 5–8 tippen: nichts.
+* **Schalter umlegen**: nächste Bank (jede Richtung zählt).
+* **Mehrere Einheiten** (Adresse per Register `0xFF` umstellbar, bis zu 4 = 32 Drehgeber):
+  `--encoders 0x41,0x42,...`. Die erste Einheit steuert die aktive Bank, jede weitere die
+  jeweils nächste Bank; mit 4 Einheiten liegen alle 32 Regler gleichzeitig unter den Fingern.
+* **Aus**: `--encoders off`. Ohne Einheit, ohne `/dev/i2c-1` oder ohne `smbus2` läuft pynth normal
+  (nur ein Hinweis im Log). Die Einheit darf auch später eingesteckt werden.
+* **Einrichtung am Pi**: I2C an (`raspi-config`), in `/boot/firmware/config.txt`
+  `dtparam=i2c_arm_baudrate=50000` (bei 100 kHz laufen Abfragen der Einheit in Timeouts),
+  `~/pynth_venv/bin/pip install -r requirements.txt` (bringt `smbus2`) und `sudo usermod -aG i2c pynth` (Dienst-Benutzer darf an den Bus).
+* Die Einheit ist empfindlich: gelesen wird in einem eigenen Thread, immer „Register schreiben,
+  5 ms warten, lesen“ und 20 ms Pause nach jedem Zugriff. Zuerst alle Zähler am Stück, klappt das
+  nicht, einzeln (dann reagiert sie träger, Log: „lese einzeln“). Nach einem Fehler wartet pynth
+  immer länger (bis 30 s) und liest danach neu ein, ohne dass ein Regler springt. Hängt die
+  Einheit nach vielen Timeouts ganz, hilft nur Aus- und Einstecken.
+
 ## WLAN: Hotspot und WLAN-Wechsel
 
 Damit die Web-UI auch ohne Router/Internet erreichbar ist:
@@ -503,6 +529,7 @@ pynth/midi.py     MIDI-Eingang, Hotplug, MIDI-Monitor: Nachricht -> Controller /
 pynth/midimap.py  Direkt-Belegung CC -> Regler (midi_map.json) und deren Learn („L“)
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten, Controller-Learn
 pynth/ctrlconfig.py controller.json: Aufbau, Standardwerte, Laden
+pynth/encoders.py Drehgeber-Einheit am I2C-Bus (M5Stack 8-Encoder): Abfrage-Thread, Banken
 pynth/buttons.py  Tasten: neuer Druck oder Loslassen? (momentary/toggle)
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)
@@ -546,6 +573,6 @@ Demo-Klang, dessen Lautheitsverlauf sich nicht ändern darf. Klang absichtlich g
 
 ## Ideen für später
 
-Pro-Stimme-Filter mit Filter-Hüllkurve · Keytracking · zweiter LFO / Mod-Matrix · relative Encoder ·
+Pro-Stimme-Filter mit Filter-Hüllkurve · Keytracking · zweiter LFO / Mod-Matrix ·
 Feedback an LED-Ring-Controller beim Preset-Wechsel · Mistral-Agent für Presets
 (braucht nur `POST /api/param` bzw. ein Preset-JSON).

@@ -31,6 +31,9 @@ log = logging.getLogger("pynth.controller")
 
 PICKUP_TOLERANCE = 3 / 127      # so nah am Wert gilt ein Knob als "abgeholt"
 LEARN_MIN_MOVE = 4              # Knob-Learn: erst nach so vielen Schritten Bewegung (Potis zittern um 1-2)
+ENC_DETENTS_FULL = 60           # Drehgeber: Rasten fuer den ganzen Bereich (2 Umdrehungen bei 30 Rasten)
+ENC_FINE = 8                    # gedrueckt drehen: so viel feiner
+ENC_MAX_STEPS = 32              # bis zu so vielen Stufen: eine Raste = eine Stufe (Oktave, Wellenform, Takte)
 LEARN_TIMEOUT = 60.0            # Tasten-Learn (Pad/Weiter/Looper) verfaellt: sonst schluckt es spaeter eine Keyboard-Note
 
 
@@ -63,6 +66,7 @@ class Controller:
         self._press = ButtonPress()                          # Weiter-/Looper-Tasten: neuer Druck? (buttons.py)
         self._learn_t = 0.0
         self.on_learned = None                               # Callback(spec): z.B. alte Direkt-Belegung loeschen
+        self._enc: dict = {}                                 # Drehgeber: (bank, knob) -> (pid, x, Wert, Rest)
         self.on_transport = None                             # Callback(eins aus TRANSPORT): Looper
         self._load()
 
@@ -417,6 +421,42 @@ class Controller:
             self._learn_input(spec)
         elif value < 64:
             self._learn_seen[spec] = value
+
+    # ----------------------------- Drehgeber (encoders.py) -----------------------------
+    @_locked
+    def nudge(self, bank: int, knob: int, detents: float, fine: bool = False):
+        """Relativer Drehgeber: Regler auf Knob `knob` in Bank `bank` um `detents` Rasten verstellen.
+        Auswahl-Regler und grobe Stufen (z.B. Oktave): eine Raste = eine Stufe. Sonst ganzer Bereich
+        in ENC_DETENTS_FULL Rasten, fine = ENC_FINE-mal feiner. Bruchteile werden gesammelt, damit auch
+        langsames Drehen ankommt. Springt nie, darum kein Abholen noetig."""
+        if not (0 <= bank < N_PADS and 0 <= knob < N_KNOBS):
+            return
+        pid = self.config["banks"][bank]["params"][knob]
+        if not pid:
+            return
+        p = self.params.params[pid]
+        cur = self.params.values[pid]
+        key = (bank, knob)
+        last = self._enc.get(key)
+        if last is None or last[0] != pid or last[2] != cur:     # neu oder woanders geaendert
+            last = (pid, p.to_norm(cur), cur, 0.0)
+        _, x, _, rest = last
+        steps = len(p.choices) if p.is_choice else (round((p.max - p.min) / p.step) if p.step else 0)
+        if 0 < steps <= ENC_MAX_STEPS:                            # Stufen: eine Raste = eine Stufe
+            rest += detents
+            n = int(rest)
+            rest -= n
+            if p.is_choice:
+                i = max(0, min(len(p.choices) - 1, p.choices.index(cur) + n if cur in p.choices else 0))
+                self.params.set(pid, p.choices[i], source="midi")
+            else:
+                self.params.set(pid, cur + n * p.step, source="midi")
+            new = self.params.values[pid]
+            self._enc[key] = (pid, p.to_norm(new), new, rest)
+            return
+        x = max(0.0, min(1.0, x + detents / ENC_DETENTS_FULL / (ENC_FINE if fine else 1)))
+        self.params.set_norm(pid, x, source="midi")
+        self._enc[key] = (pid, x, self.params.values[pid], 0.0)
 
     def _knob(self, i: int, x: float):
         pid = self.config["banks"][self.bank]["params"][i]

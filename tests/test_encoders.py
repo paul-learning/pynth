@@ -1,0 +1,251 @@
+"""Drehgeber-Einheit (encoders.py): Rohwerte -> Ereignisse, Fehler ohne Absturz, Controller-Belegung."""
+import time
+
+import pytest
+
+from pynth import encoders
+from pynth.controller import ENC_DETENTS_FULL, Controller
+from pynth.encoders import EncoderBinding, EncoderPoller, Unit, parse_addresses, wrap32
+from pynth.params import ParamStore
+
+
+class FakeBus:
+    """Register der Einheit im Speicher; fail = so viele Lesezugriffe werfen OSError."""
+
+    def __init__(self, bulk_ok=True):
+        self.counters = [0] * 8
+        self.buttons = [1] * 8              # 1 = losgelassen (Ruhewert wird erkannt)
+        self.switch = 0
+        self.fail = 0
+        self.bulk_ok = bulk_ok
+        self.reads = 0
+
+    def read(self, addr, reg, n):
+        self.reads += 1
+        if self.fail:
+            self.fail -= 1
+            raise OSError(110, "Connection timed out")
+        if n > 4 and not self.bulk_ok:
+            raise OSError(121, "Remote I/O error")
+        if reg < 0x20:
+            raw = b"".join(c.to_bytes(4, "little", signed=True) for c in self.counters)
+            return raw[reg:reg + n]
+        if 0x50 <= reg < 0x58:
+            return bytes(self.buttons[reg - 0x50:reg - 0x50 + n])
+        if reg == 0x60:
+            return bytes([self.switch])
+        raise AssertionError(hex(reg))
+
+    def close(self):
+        pass
+
+
+class Clock:
+    t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def make_poller(bus, addrs=(0x41,)):
+    got = []
+    clock = Clock()
+    p = EncoderPoller(addrs, lambda u, ev: got.append((u.index, ev)), bus_factory=lambda: bus, clock=clock)
+    p._bus = bus
+    return p, got, clock
+
+
+def test_parse_addresses():
+    assert parse_addresses("0x41") == (0x41,)
+    assert parse_addresses("0x41, 0x42") == (0x41, 0x42)
+    assert parse_addresses("off") == ()
+    with pytest.raises(ValueError):
+        parse_addresses("0x4c0")
+
+
+def test_wrap32_over_overflow():
+    assert wrap32(-2 ** 31 - (2 ** 31 - 1)) == 1
+
+
+def test_turn_press_switch_events():
+    bus = FakeBus()
+    p, got, _ = make_poller(bus)
+    p.poll_once()                            # erste Runde: nur merken
+    assert got == []
+    bus.counters[2] = 4
+    bus.switch = 1
+    p.poll_once()
+    assert got == [(0, ("turn", 2, 4, False)), (0, ("switch", 1))]
+    got.clear()
+    bus.buttons[0] = 0                       # druecken ...
+    p.poll_once()
+    bus.buttons[0] = 1                       # ... loslassen = tippen
+    p.poll_once()
+    assert got == [(0, ("press", 0))]
+
+
+def test_turning_while_held_is_fine_and_no_press():
+    bus = FakeBus()
+    p, got, _ = make_poller(bus)
+    p.poll_once()
+    bus.buttons[1] = 0
+    p.poll_once()
+    bus.counters[1] = -2
+    p.poll_once()
+    bus.buttons[1] = 1
+    p.poll_once()
+    assert got == [(0, ("turn", 1, -2, True))]
+
+
+def test_errors_back_off_and_rebaseline_without_jump():
+    bus = FakeBus()
+    p, got, clock = make_poller(bus)
+    p.poll_once()
+    assert p.units[0].online
+    bus.fail = 1
+    p.poll_once()                            # Timeout: kein Absturz, Pause
+    u = p.units[0]
+    assert not u.online and u.retry_at > clock.t
+    bus.counters[0] = 1000                   # Einheit neu gestartet o.ae.
+    reads = bus.reads
+    p.poll_once()                            # noch in der Pause: gar nicht lesen
+    assert bus.reads == reads
+    clock.t = u.retry_at
+    p.poll_once()                            # wieder da: neu einlesen, nichts melden
+    p.poll_once()
+    assert u.online and got == []
+
+
+def test_backoff_grows_and_is_capped():
+    bus = FakeBus()
+    bus.fail = 10 ** 6
+    p, _, clock = make_poller(bus)
+    waits = []
+    for _ in range(12):
+        p.poll_once()
+        waits.append(p.units[0].retry_at - clock.t)
+        clock.t = p.units[0].retry_at
+    assert waits[0] == encoders.BACKOFF_START and waits[1] > waits[0]
+    assert max(waits) == encoders.BACKOFF_MAX
+
+
+def test_bulk_read_falls_back_to_single_reads():
+    bus = FakeBus(bulk_ok=False)
+    p, got, clock = make_poller(bus)
+    p.poll_once()
+    u = p.units[0]
+    assert not u.bulk and not u.online
+    clock.t = u.retry_at
+    p.poll_once()
+    bus.counters[7] = 2
+    p.poll_once()
+    assert u.online and got == [(0, ("turn", 7, 2, False))]
+
+
+def test_press_and_turn_in_same_poll_is_no_tap():
+    u = Unit(0x41)
+    u.update([0] * 8, bytes([1] * 8), 0)
+    u.update([2] + [0] * 7, bytes([0] + [1] * 7), 0)
+    assert u.update([2] + [0] * 7, bytes([1] * 8), 0) == []
+
+
+def test_unit_ignores_huge_jump():
+    u = Unit(0x41)
+    u.update([0] * 8, bytes([1] * 8), 0)
+    assert u.update([10 ** 6] + [0] * 7, bytes([1] * 8), 0) == []
+
+
+def test_failing_unit_does_not_block_second_unit():
+    class TwoBus(FakeBus):
+        def read(self, addr, reg, n):
+            if addr == 0x41:
+                raise OSError(121, "Remote I/O error")
+            return super().read(addr, reg, n)
+    bus = TwoBus()
+    p, got, _ = make_poller(bus, (0x41, 0x42))
+    p.poll_once()
+    bus.counters[0] = 2
+    p.poll_once()
+    assert got == [(1, ("turn", 0, 2, False))]
+
+
+# ----------------------------- Controller -----------------------------
+def ctrl(tmp_path):
+    ps = ParamStore()
+    return ps, Controller(ps, tmp_path / "controller.json")
+
+
+def test_nudge_relative_and_fine(tmp_path):
+    ps, c = ctrl(tmp_path)
+    c.assign(0, 0, "mix.osc1")
+    ps.set("mix.osc1", 0.5)
+    c.nudge(0, 0, 6)
+    assert ps.values["mix.osc1"] == pytest.approx(0.5 + 6 / ENC_DETENTS_FULL)
+    c.nudge(0, 0, -6, fine=True)
+    assert 0.5 < ps.values["mix.osc1"] < 0.5 + 6 / ENC_DETENTS_FULL
+    c.nudge(0, 0, -1000)
+    assert ps.values["mix.osc1"] == 0.0
+
+
+def test_nudge_follows_changes_from_elsewhere(tmp_path):
+    ps, c = ctrl(tmp_path)
+    c.assign(0, 0, "mix.osc1")
+    c.nudge(0, 0, 3)
+    ps.set("mix.osc1", 0.9)                  # Web-UI oder Preset
+    c.nudge(0, 0, 3)
+    assert ps.values["mix.osc1"] == pytest.approx(0.9 + 3 / ENC_DETENTS_FULL)
+
+
+def test_nudge_steps_choices_one_per_detent(tmp_path):
+    ps, c = ctrl(tmp_path)
+    c.assign(0, 1, "osc1.wave")
+    c.assign(0, 2, "osc1.octave")
+    ps.set("osc1.wave", "sine")
+    c.nudge(0, 1, 0.5)                       # halbe Raste: noch nichts
+    assert ps.values["osc1.wave"] == "sine"
+    c.nudge(0, 1, 0.5)
+    assert ps.values["osc1.wave"] == "saw"
+    c.nudge(0, 1, 10)
+    assert ps.values["osc1.wave"] == "triangle"
+    c.nudge(0, 2, -1)
+    assert ps.values["osc1.octave"] == -1
+
+
+def test_binding_banks_press_switch_and_second_unit(tmp_path):
+    ps, c = ctrl(tmp_path)
+    c.assign(1, 0, "mix.osc1")
+    c.assign(2, 0, "mix.osc2")
+    b = EncoderBinding(c, 4)
+    first, second = Unit(0x41, 0), Unit(0x42, 1)
+    b(first, ("press", 1))                   # Knopf 2 tippen = Bank 2
+    assert c.bank == 1
+    b(first, ("press", 6))                   # Knopf 7: keine Bank
+    assert c.bank == 1
+    before = ps.values["mix.osc1"], ps.values["mix.osc2"]
+    b(first, ("turn", 0, 2, False))          # erste Einheit: aktive Bank (2)
+    b(second, ("turn", 0, 2, False))         # zweite Einheit: naechste Bank (3)
+    assert ps.values["mix.osc1"] > before[0] and ps.values["mix.osc2"] > before[1]
+    b(first, ("switch", 0))
+    assert c.bank == 2
+
+
+def test_thread_without_i2c_ends_quietly():
+    def no_bus():
+        raise ImportError("No module named 'smbus2'")
+    p = EncoderPoller((0x41,), lambda u, ev: None, bus_factory=no_bus)
+    p.start()
+    p._thread.join(timeout=2)
+    assert not p._thread.is_alive()
+    p.stop()
+
+
+def test_thread_polls_and_stops():
+    bus = FakeBus()
+    got = []
+    p = EncoderPoller((0x41,), lambda u, ev: got.append(ev), bus_factory=lambda: bus)
+    p.start()
+    t0 = time.monotonic()
+    while not p.units[0].online and time.monotonic() - t0 < 2:
+        time.sleep(0.01)
+    p.stop()
+    assert p.units[0].online and not p._thread.is_alive()
