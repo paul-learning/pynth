@@ -52,8 +52,16 @@ $('#panic').onclick = () => post('/api/panic');
 let octave = 4; const held = new Set();
 const noteOn = n => { if (held.has(n)) return; held.add(n); post('/api/note', {note:n, velocity:100, on:true});
                       const k = document.querySelector(`.key[data-n="${n}"]`); if (k) k.classList.add('down'); };
-const noteOff = n => { if (!held.delete(n)) return; post('/api/note', {note:n, on:false});
+// keepalive: das Note-Off kommt auch an, wenn die Seite gerade geschlossen wird (pagehide)
+const noteOff = n => { if (!held.delete(n)) return;
+                       fetch('/api/note', {method:'POST', headers:{'Content-Type':'application/json'}, keepalive:true,
+                                           body: JSON.stringify({note:n, on:false})}).catch(() => {});
                        const k = document.querySelector(`.key[data-n="${n}"]`); if (k) k.classList.remove('down'); };
+// Fenster verliert den Fokus (z.B. Windows-Benachrichtigung): das keyup kommt nie an, sonst haengt die Note
+const releaseAll = () => { keyNotes.clear(); [...held].forEach(noteOff); };
+window.addEventListener('blur', releaseAll);
+window.addEventListener('pagehide', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 function buildKb() {
   const kb = $('#kb'); kb.innerHTML = ''; $('#octlbl').textContent = 'C' + octave;
   const start = 12 * (octave + 1), whites = [0,2,4,5,7,9,11], W = 100 / 15;
@@ -69,12 +77,15 @@ function buildKb() {
   }
 }
 const keymap = 'awsedftgzhujkol';   // deutsches Layout (Z statt Y)
+const keyNotes = new Map();         // Taste -> gespielte Note (Oktave waehrend des Haltens gewechselt: trotzdem aus)
 document.addEventListener('keydown', e => {
   if (e.repeat || e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
-  const i = keymap.indexOf(e.key.toLowerCase()); if (i >= 0) noteOn(12 * (octave + 1) + i);
+  const k = e.key.toLowerCase(), i = keymap.indexOf(k);
+  if (i >= 0 && !keyNotes.has(k)) { const n = 12 * (octave + 1) + i; keyNotes.set(k, n); noteOn(n); }
 });
 document.addEventListener('keyup', e => {
-  const i = keymap.indexOf(e.key.toLowerCase()); if (i >= 0) noteOff(12 * (octave + 1) + i);
+  const k = e.key.toLowerCase(), n = keyNotes.get(k);
+  if (n !== undefined) { keyNotes.delete(k); noteOff(n); }
 });
 $('#octdn').onclick = () => { if (octave > 1) { octave--; buildKb(); } };
 $('#octup').onclick = () => { if (octave < 7) { octave++; buildKb(); } };

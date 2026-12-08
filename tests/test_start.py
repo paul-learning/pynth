@@ -103,6 +103,30 @@ def test_browser_loads_ui_without_errors(running):
     assert not errors, errors
 
 
+def test_held_keyboard_note_is_released_when_window_loses_focus(running):
+    """Windows-Benachrichtigung nimmt den Fokus: das keyup kommt nie, die Note darf nicht haengen."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    _, base = running
+    notes = []
+    with sync_api.sync_playwright() as pw:
+        exe = os.environ.get("PYNTH_CHROMIUM")
+        browser = pw.chromium.launch(**({"executable_path": exe} if exe else {}))
+        page = browser.new_page()
+        page.on("request", lambda r: notes.append(json.loads(r.post_data))
+                if r.url.endswith("/api/note") else None)
+        page.goto(base + "/")
+        page.wait_for_selector("#groups .card")
+        page.keyboard.down("a")                           # C spielt, keyup kommt nie
+        page.wait_for_function("document.querySelector('.key.down')")
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        page.wait_for_function("!document.querySelector('.key.down')")
+        page.wait_for_timeout(300)
+        browser.close()
+    on = [n["note"] for n in notes if n.get("on")]
+    off = [n["note"] for n in notes if not n.get("on")]
+    assert on and off == on, notes
+
+
 def test_server_stops_cleanly_on_sigterm(running):
     """Zuletzt: systemd beendet mit SIGTERM, pynth sichert den Zustand und endet mit 0."""
     proc, _ = running
