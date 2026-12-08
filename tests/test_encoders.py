@@ -264,3 +264,8 @@ def test_i2c_reads_with_separate_write_and_read_without_holding_gil(monkeypatch)
     monkeypatch.setattr(encoders.os, "read", lambda fd, n: b"")
     with pytest.raises(OSError):
         i2c.read(0x41, 0x60, 1)
+
+
+def test_auto_bus_prefers_own_bus():
+    assert encoders.auto_bus(lambda p: p == "/dev/i2c-3") == 3
+    assert encoders.auto_bus(lambda p: False) == 1
