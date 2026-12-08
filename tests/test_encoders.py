@@ -75,7 +75,7 @@ def test_turn_press_switch_events():
     bus.counters[2] = 4
     bus.switch = 1
     p.poll_once()
-    assert got == [(0, ("turn", 2, 4)), (0, ("switch", 1))]
+    assert got == [(0, ("turn", 2, 4, False)), (0, ("switch", 1))]
     got.clear()
     bus.buttons[0] = 0                       # druecken: sofort, nicht erst beim Loslassen
     p.poll_once()
@@ -92,7 +92,7 @@ def test_press_counts_even_if_knob_wobbles():
     bus.buttons[1] = 0
     bus.counters[1] = -2                     # beim Druecken leicht verdreht
     p.poll_once()
-    assert got == [(0, ("turn", 1, -2)), (0, ("press", 1))]
+    assert got == [(0, ("turn", 1, -2, True)), (0, ("press", 1))]
 
 
 def test_errors_back_off_and_rebaseline_without_jump():
@@ -133,7 +133,7 @@ def test_reads_only_small_single_registers():
     p.poll_once()
     bus.counters[7] = 2
     p.poll_once()
-    assert p.units[0].online and got == [(0, ("turn", 7, 2))]
+    assert p.units[0].online and got == [(0, ("turn", 7, 2, False))]
 
 
 def test_unit_ignores_huge_jump():
@@ -153,7 +153,7 @@ def test_failing_unit_does_not_block_second_unit():
     p.poll_once()
     bus.counters[0] = 2
     p.poll_once()
-    assert got == [(1, ("turn", 0, 2))]
+    assert got == [(1, ("turn", 0, 2, False))]
 
 
 # ----------------------------- Controller -----------------------------
@@ -209,8 +209,8 @@ def test_binding_banks_press_switch_and_second_unit(tmp_path):
     b(first, ("press", 6))                   # Knopf 7: keine Bank
     assert c.bank == 1
     before = ps.values["mix.osc1"], ps.values["mix.osc2"]
-    b(first, ("turn", 0, 2))          # erste Einheit: aktive Bank (2)
-    b(second, ("turn", 0, 2))         # zweite Einheit: naechste Bank (3)
+    b(first, ("turn", 0, 2, False))          # erste Einheit: aktive Bank (2)
+    b(second, ("turn", 0, 2, False))         # zweite Einheit: naechste Bank (3)
     assert ps.values["mix.osc1"] > before[0] and ps.values["mix.osc2"] > before[1]
     b(first, ("switch", 0))
     assert c.bank == 2
@@ -283,3 +283,25 @@ def test_fast_bus_slows_down_after_error():
     p, _, _ = make_poller(bus)
     p.poll_once()
     assert bus.gaps == encoders.SLOW
+
+
+def test_knobs_6_to_8_drive_looper_and_5_held_changes_bars(tmp_path):
+    ps, c = ctrl(tmp_path)
+    cmds = []
+    c.on_transport = cmds.append
+    c.assign(0, 4, "mix.osc1")
+    ps.set("mix.osc1", 0.5)
+    b = EncoderBinding(c, 4)
+    u = Unit(0x41, 0)
+    for k in (5, 6, 7):
+        b(u, ("press", k))
+    assert cmds == ["stop", "play", "record"]
+    cmds.clear()
+    b(u, ("press", 4))                       # Knopf 5 druecken allein: nichts
+    b(u, ("turn", 4, 2, True))               # gedrueckt rechts: Takt +
+    b(u, ("turn", 4, 1, True))               # halbe Raste: noch nichts
+    b(u, ("turn", 4, -5, True))              # 2 Rasten zurueck (Rest verrechnet)
+    assert cmds == ["bar_add", "bar_remove", "bar_remove"]
+    assert ps.values["mix.osc1"] == 0.5      # Regler auf Knob 5 bleibt
+    b(u, ("turn", 4, 2, False))              # losgelassen: wieder der Regler
+    assert ps.values["mix.osc1"] > 0.5
