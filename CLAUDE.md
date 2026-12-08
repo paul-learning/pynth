@@ -46,3 +46,4 @@ Eine Zeile pro wiederkehrender Fehlerart, max. 50 Zeilen.
 - sounddevice: Duplex-Stream (`sd.Stream`) liefert `latency` als (Eingang, Ausgang); Fakes in Tests muessen das nachbilden, sonst merkt CI nichts.
 - Neue Start-Presets vor `pytest` committen: Tests mit dem echten Repo starten `datadir.prepare`, das verschiebt unversionierte `presets/*.json` in einen Datenordner (sie sind dann weg).
 - Audio-Block unter 512 Samples (#122: 256) knackt auf dem Pi: andere Python-Threads halten den GIL bis ~5 ms, das frisst einen 5,8-ms-Block. Kleinere Latenz nur ueber den ALSA-Puffer (`low`), nicht ueber den Block.
+- I2C aus Python: `fcntl.ioctl` mit Puffer (z.B. smbus2 `i2c_rdwr`) haelt den GIL fuer den ganzen Bus-Zugriff, bei Timeouts bis 1 s (Web/Audio stehen). `os.read`/`os.write` auf `/dev/i2c-N` nehmen.
