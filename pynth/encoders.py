@@ -47,6 +47,13 @@ REG_RGB = 0x70
 N_LEDS = 9                  # 8 Knoepfe + Schalter
 LED_BRIGHTNESS = 0.2        # WS2812 voll = ~60 mA je LED am 5-V-Pin; so reicht es und blendet nicht
 BANK_COLORS = ("#f0a03c", "#4cb3e6", "#8fd14f", "#e66fb3")   # wie --b0..--b3 in web/app.css (Test)
+PALE = 0.5                  # Knoepfe 5-8: Bankfarbe zur Haelfte mit Weiss gemischt (--b0p..--b3p, Test)
+
+
+def pale(hexcolor: str, amount: float = PALE) -> str:
+    """Hellere Schattierung der Bankfarbe fuer Knopf 5-8 (LEDs und Encoder-Ansicht)."""
+    h = hexcolor.lstrip("#")
+    return "#" + "".join(f"{round(int(h[i:i + 2], 16) + (255 - int(h[i:i + 2], 16)) * amount):02x}" for i in (0, 2, 4))
 COUNTS_PER_DETENT = 2
 MAX_JUMP = 400              # groessere Spruenge zwischen zwei Abfragen: Einheit neu gestartet, ignorieren
 
@@ -481,9 +488,10 @@ class EncoderBinding:
                           in zip(GLOBAL_LAYER, self._global_press(), self._global_on())]}
 
     def leds(self, unit: Unit) -> list:
-        """Baenke: alle LEDs in der Farbe der Bank, Schalter gruen. Global: weiss (hell = an), Schalter rot."""
+        """Baenke: LEDs in der Farbe der Bank (5-8 heller), Schalter gruen. Global: weiss (hell = an), Schalter rot."""
         if self.is_global(unit):
             knobs = [rgb("#ffffff", GLOBAL_ON if on else GLOBAL_DIM) for on in self._global_on()]
             return knobs + [rgb(SWITCH_GLOBAL)]
         bank = (self.c.bank + unit.index) % self.n_banks
-        return [rgb(BANK_COLORS[bank % len(BANK_COLORS)])] * (N_LEDS - 1) + [rgb(SWITCH_BANKS)]
+        color = BANK_COLORS[bank % len(BANK_COLORS)]          # Knopf 1-4 Bankfarbe, 5-8 heller
+        return [rgb(color)] * 4 + [rgb(pale(color))] * (N_LEDS - 5) + [rgb(SWITCH_BANKS)]
