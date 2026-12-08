@@ -293,11 +293,12 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
 * **Mehrere Einheiten** (Adresse per Register `0xFF` umstellbar, bis zu 4 = 32 Drehgeber):
   `--encoders 0x41,0x42,...`. Die erste Einheit steuert die aktive Bank, jede weitere die
   jeweils nächste Bank; mit 4 Einheiten liegen alle 32 Regler gleichzeitig unter den Fingern.
-* **Aus**: `--encoders off`. Ohne Einheit, ohne `/dev/i2c-1` oder ohne `smbus2` läuft pynth normal
+* **Aus**: `--encoders off`. Ohne Einheit oder ohne `/dev/i2c-1` läuft pynth normal
   (nur ein Hinweis im Log). Die Einheit darf auch später eingesteckt werden.
 * **Einrichtung am Pi**: I2C an (`raspi-config`), in `/boot/firmware/config.txt`
   `dtparam=i2c_arm_baudrate=50000` (bei 100 kHz laufen Abfragen der Einheit in Timeouts),
-  `~/pynth_venv/bin/pip install -r requirements.txt` (bringt `smbus2`) und `sudo usermod -aG i2c pynth` (Dienst-Benutzer darf an den Bus).
+  `sudo usermod -aG i2c pynth` (Dienst-Benutzer darf an den Bus). Kein Zusatzpaket: pynth liest
+  `/dev/i2c-1` direkt, ohne `smbus2` (dessen Zugriff hält den GIL, bei Timeouts bis zu 1 s lang).
 * Die Einheit ist empfindlich: gelesen wird in einem eigenen Thread, immer „Register schreiben,
   5 ms warten, lesen“ und 20 ms Pause nach jedem Zugriff, jeder Zähler und jede Taste einzeln
   (Lesen am Stück hängt die Einheit auf). Eine Runde über alles dauert so etwa 0,4 s. Nach einem

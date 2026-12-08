@@ -17,11 +17,13 @@ dazwischen, und warten nach einem Fehler immer laenger (bis BACKOFF_MAX). Der Bu
 dem Pi mit 50 kHz (dtparam=i2c_arm_baudrate=50000). Der DAC (0x4C) haengt am selben Bus, wird
 hier aber nie angesprochen.
 
-Alles laeuft im eigenen Thread "encoders", nie im Audio-Thread. Fehlt smbus2, /dev/i2c-1 oder
-die Einheit, laeuft pynth normal weiter (nur ein Log-Hinweis).
+Alles laeuft im eigenen Thread "encoders", nie im Audio-Thread. Fehlt /dev/i2c-1 (oder das
+Recht darauf) oder die Einheit, laeuft pynth normal weiter (nur ein Log-Hinweis).
 """
 from __future__ import annotations
 
+import errno
+import fcntl
 import logging
 import os
 import threading
@@ -44,6 +46,7 @@ BACKOFF_START = 2.0           # nach einem Timeout der Einheit Zeit lassen
 BACKOFF_MAX = 30.0
 
 DEFAULT_BUS = 1
+I2C_SLAVE = 0x0703          # linux/i2c-dev.h: Adresse fuer read/write waehlen
 DEFAULT_ADDRESSES = (0x41,)
 
 
@@ -69,28 +72,40 @@ def wrap32(d: int) -> int:
 
 
 class I2C:
-    """Lesen nach Art der Einheit: Register schreiben, WRITE_GAP warten, getrennt lesen, READ_GAP warten."""
+    """Lesen nach Art der Einheit: Register schreiben, WRITE_GAP warten, getrennt lesen, READ_GAP warten.
+
+    Direkt ueber /dev/i2c-N mit os.write/os.read (je ein eigener Zugriff mit Stopp, wie i2c_rdwr
+    mit einer Nachricht). Nicht smbus2: dessen i2c_rdwr geht durch fcntl.ioctl mit kopiertem Puffer,
+    und dabei haelt CPython den GIL fuer den ganzen Bus-Zugriff, bei einem Timeout bis zu einer
+    Sekunde. Dann stehen Web-UI, MIDI und Audio still. os.read/os.write und ioctl mit Zahl geben
+    den GIL frei."""
 
     def __init__(self, bus: int = DEFAULT_BUS, sleep=time.sleep):
-        from smbus2 import SMBus, i2c_msg      # optional: nur wenn eine Einheit gewuenscht ist
-        self._msg = i2c_msg
-        self._bus = SMBus(bus)
+        self._fd = os.open(f"/dev/i2c-{bus}", os.O_RDWR)
+        self._addr: int | None = None
         self._sleep = sleep
 
+    def _select(self, addr: int):
+        if addr != self._addr:
+            fcntl.ioctl(self._fd, I2C_SLAVE, addr)      # Zahl als Argument: GIL frei
+            self._addr = addr
+
     def read(self, addr: int, reg: int, n: int) -> bytes:
-        w = self._msg.write(addr, [reg])
-        r = self._msg.read(addr, n)
         try:
-            self._bus.i2c_rdwr(w)
+            self._select(addr)
+            if os.write(self._fd, bytes([reg])) != 1:
+                raise OSError(errno.EIO, "Register nicht geschrieben")
             self._sleep(WRITE_GAP)
-            self._bus.i2c_rdwr(r)
+            data = os.read(self._fd, n)
+            if len(data) != n:
+                raise OSError(errno.EIO, f"{len(data)} statt {n} Byte gelesen")
         finally:
             self._sleep(READ_GAP)
-        return bytes(r)
+        return data
 
     def close(self):
         try:
-            self._bus.close()
+            os.close(self._fd)
         except OSError:
             pass
 
@@ -207,7 +222,7 @@ class EncoderPoller:
     def _run(self):
         try:
             self._bus = self._bus_factory()
-        except (ImportError, OSError) as e:
+        except OSError as e:
             log.info("Encoder aus: I2C nicht verfuegbar (%s)", e)
             return
         try:
