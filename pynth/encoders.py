@@ -5,12 +5,14 @@ Belegung (siehe README "Encoder-Einheit"):
   Knopf 1-4 druecken Bank 1-4 waehlen (wie die Pads), sofort beim Druecken
   Knopf 6/7/8        Looper Stop / Play / Record
   Knopf 5 gedrueckt drehen  Looper-Takte -/+ (eine Raste = ein Takt), der Regler auf Knob 5 bleibt
+  LEDs              leuchten in der Farbe der Bank, die die Einheit gerade steuert
   Schalter umlegen  naechste Bank (jede Richtung zaehlt)
   Mehrere Einheiten (Adresse per Register 0xFF umstellbar): die erste steuert die aktive Bank,
   jede weitere die jeweils naechste Bank (4 Einheiten = alle 32 Regler gleichzeitig).
 
 Register (vom Pi aus getestet): Zaehler 0x00 + 4*i (int32, little endian, mit Vorzeichen,
-2 Schritte pro Raste), Tasten 0x50 + i (1 Byte), Schalter 0x60 (1 Byte).
+2 Schritte pro Raste), Tasten 0x50 + i (1 Byte), Schalter 0x60 (1 Byte). LEDs (laut M5Stack-
+Bibliothek UNIT_8ENCODER): 0x70 + 3*i je R, G, B; i = 0-7 Knoepfe, 8 = Schalter.
 
 Die Einheit ist empfindlich: schnelle Lesezugriffe hintereinander und SMBus-Blocklesen laufen in
 Timeouts, nach vielen Timeouts haengt sie bis zum Aus- und Einstecken. Darum lesen wir immer
@@ -39,6 +41,10 @@ N_ENC = 8
 REG_COUNTER = 0x00
 REG_BUTTON = 0x50
 REG_SWITCH = 0x60
+REG_RGB = 0x70
+N_LEDS = 9                  # 8 Knoepfe + Schalter
+LED_BRIGHTNESS = 0.2        # WS2812 voll = ~60 mA je LED am 5-V-Pin; so reicht es und blendet nicht
+BANK_COLORS = ("#f0a03c", "#4cb3e6", "#8fd14f", "#e66fb3")   # wie --b0..--b3 in web/app.css (Test)
 COUNTS_PER_DETENT = 2
 MAX_JUMP = 400              # groessere Spruenge zwischen zwei Abfragen: Einheit neu gestartet, ignorieren
 
@@ -114,6 +120,15 @@ class I2C:
             self._sleep(self.gaps[1])
         return data
 
+    def write(self, addr: int, reg: int, data: bytes):
+        """Register + Daten in einem Schreibzugriff, danach die Pause wie beim Lesen."""
+        try:
+            self._select(addr)
+            if os.write(self._fd, bytes([reg, *data])) != len(data) + 1:
+                raise OSError(errno.EIO, "nicht ganz geschrieben")
+        finally:
+            self._sleep(self.gaps[1])
+
     def close(self):
         try:
             os.close(self._fd)
@@ -131,10 +146,12 @@ class Unit:
     buttons: list = field(default_factory=lambda: [False] * N_ENC)
     switch: int | None = None
     online: bool = False
+    leds: list | None = None                     # zuletzt geschriebene Farben; None = alle neu schreiben
     failures: int = 0
     retry_at: float = 0.0
 
     def reset(self):
+        self.leds = None                         # nach einem Fehler/Neustart der Einheit neu setzen
         self.counters = None
         self.switch = None
         self.buttons = [False] * N_ENC
@@ -168,6 +185,7 @@ class EncoderPoller:
     def __init__(self, addresses, on_event, bus_factory=None, clock=time.monotonic, sleep=time.sleep):
         self.units = [Unit(a, i) for i, a in enumerate(addresses)]
         self.on_event = on_event
+        self.leds = getattr(on_event, "leds", None)    # leds(unit) -> [(r, g, b)] * N_LEDS
         self._bus_factory = bus_factory or I2C
         self._bus = None
         self.clock, self.sleep = clock, sleep
@@ -195,6 +213,7 @@ class EncoderPoller:
             return
         try:
             raw = self._read(u)
+            self._write_leds(u)
         except OSError as e:
             slower = getattr(self._bus, "slow_down", None)
             if slower and slower():
@@ -220,6 +239,18 @@ class EncoderPoller:
                 self.on_event(u, ev)
             except Exception:                       # noqa: BLE001 - ein Fehler darf das Abfragen nicht stoppen
                 log.exception("Encoder-Ereignis %s", ev)
+
+    def _write_leds(self, u: Unit):
+        """Nur geaenderte LEDs schreiben, je ein kurzer Zugriff (4 Byte)."""
+        if self.leds is None:
+            return
+        want = list(self.leds(u))
+        for i, c in enumerate(want):
+            if u.leds is None or u.leds[i] != c:
+                self._bus.write(u.address, REG_RGB + 3 * i, bytes(c))
+                if u.leds is not None:
+                    u.leds[i] = c
+        u.leds = want
 
     def poll_once(self):
         for u in self.units:
@@ -278,6 +309,12 @@ BARS_KNOB = 4                                     # Knopf 5 gedrueckt drehen: Lo
 PRESS_TRANSPORT = {5: "stop", 6: "play", 7: "record"}   # Knopf 6/7/8 (ctrlconfig.TRANSPORT)
 
 
+def rgb(hexcolor: str, brightness: float = LED_BRIGHTNESS) -> tuple[int, int, int]:
+    """'#f0a03c' -> (r, g, b) gedimmt."""
+    h = hexcolor.lstrip("#")
+    return tuple(round(int(h[i:i + 2], 16) * brightness) for i in (0, 2, 4))
+
+
 class EncoderBinding:
     """Ereignisse der Einheiten -> Controller (Baenke, Looper). Einheit u steuert Bank (aktiv + u)."""
 
@@ -309,3 +346,8 @@ class EncoderBinding:
                 self._bars_rest[unit.index] = 0.0
         elif kind == "switch":
             self.c.next_bank()
+
+    def leds(self, unit: Unit) -> list:
+        """Alle LEDs der Einheit in der Farbe ihrer Bank."""
+        bank = (self.c.bank + unit.index) % self.n_banks
+        return [rgb(BANK_COLORS[bank % len(BANK_COLORS)])] * N_LEDS
