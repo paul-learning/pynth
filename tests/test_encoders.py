@@ -15,7 +15,7 @@ class FakeBus:
     def __init__(self, bulk_ok=True):
         self.counters = [0] * 8
         self.buttons = [1] * 8              # 1 = losgelassen (Ruhewert wird erkannt)
-        self.switch = 0
+        self.switch = 1                     # 1 = Ebene Baenke
         self.fail = 0
         self.bulk_ok = bulk_ok
         self.reads = 0
@@ -47,10 +47,12 @@ class Clock:
         return self.t
 
 
-def make_poller(bus, addrs=(0x41,)):
+def make_poller(bus, addrs=(0x41,), switch=False):
+    """got sammelt die Ereignisse; Schalter-Ereignisse nur mit switch=True (jede erste Runde meldet eins)."""
     got = []
     clock = Clock()
-    p = EncoderPoller(addrs, lambda u, ev: got.append((u.index, ev)), bus_factory=lambda: bus, clock=clock)
+    p = EncoderPoller(addrs, lambda u, ev: got.append((u.index, ev)) if switch or ev[0] != "switch" else None,
+                      bus_factory=lambda: bus, clock=clock)
     p._bus = bus
     return p, got, clock
 
@@ -69,13 +71,14 @@ def test_wrap32_over_overflow():
 
 def test_turn_press_switch_events():
     bus = FakeBus()
-    p, got, _ = make_poller(bus)
-    p.poll_once()                            # erste Runde: nur merken
-    assert got == []
+    p, got, _ = make_poller(bus, switch=True)
+    p.poll_once()                            # erste Runde: nur die Schalterstellung (Ebene)
+    assert got == [(0, ("switch", 1))]
+    got.clear()
     bus.counters[2] = 4
-    bus.switch = 1
+    bus.switch = 0
     p.poll_once()
-    assert got == [(0, ("turn", 2, 4, False)), (0, ("switch", 1))]
+    assert got == [(0, ("turn", 2, 4, False)), (0, ("switch", 0))]
     got.clear()
     bus.buttons[0] = 0                       # druecken: sofort, nicht erst beim Loslassen
     p.poll_once()
@@ -212,8 +215,8 @@ def test_binding_banks_press_switch_and_second_unit(tmp_path):
     b(first, ("turn", 0, 2, False))          # erste Einheit: aktive Bank (2)
     b(second, ("turn", 0, 2, False))         # zweite Einheit: naechste Bank (3)
     assert ps.values["mix.osc1"] > before[0] and ps.values["mix.osc2"] > before[1]
-    b(first, ("switch", 0))
-    assert c.bank == 2
+    b(first, ("switch", 1))                  # Schalter wechselt nur die Ebene, nicht die Bank
+    assert c.bank == 1
 
 
 def test_thread_without_i2c_ends_quietly():
@@ -337,7 +340,8 @@ def test_leds_show_bank_color_and_are_written_only_on_change(tmp_path):
     p._bus = bus
     p.poll_once()
     orange = bytes(encoders.rgb(encoders.BANK_COLORS[0]))
-    assert bus.writes == [(0x41, 0x70 + 3 * i, orange) for i in range(9)]
+    green = bytes(encoders.rgb(encoders.SWITCH_BANKS))
+    assert bus.writes == [(0x41, 0x70 + 3 * i, orange) for i in range(8)] + [(0x41, 0x70 + 24, green)]
     assert max(orange) <= 255 * encoders.LED_BRIGHTNESS + 1        # gedimmt
     bus.writes.clear()
     p.poll_once()
@@ -345,4 +349,111 @@ def test_leds_show_bank_color_and_are_written_only_on_change(tmp_path):
     c.set_bank(1)
     p.poll_once()
     blue = bytes(encoders.rgb(encoders.BANK_COLORS[1]))
-    assert len(bus.writes) == 9 and all(w[2] == blue for w in bus.writes)
+    assert len(bus.writes) == 8 and all(w[2] == blue for w in bus.writes)   # Schalter bleibt gruen
+
+
+
+def global_binding(tmp_path):
+    ps, c = ctrl(tmp_path)
+    panics = []
+    b = EncoderBinding(c, 4, panic=lambda: panics.append(1))
+    u = Unit(0x41, 0)
+    b(u, ("switch", 0))                      # Schalter auf 0: Ebene global
+    return ps, c, b, u, panics
+
+
+def test_global_layer_turns_fixed_params_not_banks(tmp_path):
+    ps, c, b, u, _ = global_binding(tmp_path)
+    c.assign(0, 0, "mix.osc1")
+    vol, osc1 = ps.values["master.volume"], ps.values["mix.osc1"]
+    b(u, ("turn", 0, 4, False))
+    assert ps.values["master.volume"] > vol and ps.values["mix.osc1"] == osc1
+    b(u, ("turn", 4, 6, False))              # 3 Rasten = +3 Halbtoene
+    assert ps.values["voice.transpose"] == 3
+    b(u, ("turn", 1, -4, False))             # Stimmen 8 -> 6
+    assert ps.values["voice.count"] == 6
+    b(u, ("press", 0))                       # Knopf 1 in global: keine Bank, sondern alle Noten aus
+    assert c.bank == 0
+    b(u, ("switch", 1))                      # zurueck auf Baenke
+    b(u, ("turn", 0, 2, False))
+    assert ps.values["mix.osc1"] > osc1
+
+
+def test_global_layer_presses(tmp_path):
+    ps, c, b, u, panics = global_binding(tmp_path)
+    b(u, ("press", 0))
+    assert panics == [1]
+    modes = []
+    for _ in range(3):
+        b(u, ("press", 1))
+        modes.append((ps.values["voice.mode"], ps.values["voice.legato"]))
+    assert modes == [("mono", "off"), ("mono", "on"), ("poly", "on")]
+    ps.set("glide.time", 0.3)
+    b(u, ("press", 2))
+    assert ps.values["glide.time"] == 0
+    b(u, ("press", 2))
+    assert ps.values["glide.time"] == pytest.approx(0.3)
+    arp = []
+    for _ in range(3):
+        b(u, ("press", 3))
+        arp.append(ps.values["arp.on"])
+    assert arp == ["on", "hold", "off"]
+    ps.set("voice.transpose", 5)
+    b(u, ("press", 4))
+    assert ps.values["voice.transpose"] == 0
+    b(u, ("press", 7))
+    assert ps.values["looper.click"] == "on"
+    b(u, ("press", 5))                       # ohne Funktion: nichts passiert
+    b(u, ("press", 6))
+
+
+def test_global_leds_white_brighter_when_on_and_switch_red(tmp_path):
+    ps, c, b, u, _ = global_binding(tmp_path)
+    leds = b.leds(u)
+    dim, bright = encoders.rgb("#ffffff", encoders.GLOBAL_DIM), encoders.rgb("#ffffff", encoders.GLOBAL_ON)
+    assert leds[:8] == [dim] * 8 and leds[8] == encoders.rgb(encoders.SWITCH_GLOBAL)
+    ps.set("arp.on", "on")
+    ps.set("looper.click", "on")
+    leds = b.leds(u)
+    assert leds[3] == bright and leds[7] == bright and leds[0] == dim
+
+
+def test_voice_count_limits_poly_voices():
+    from pynth.engine import Engine
+    ps = ParamStore()
+    ps.set("voice.count", 2)
+    eng = Engine(ps, 44100)
+    for n in (60, 64, 67):
+        eng.note_on(n, 100)
+    eng.render(256)
+    assert sum(v.active for v in eng.voices.list) == 2
+
+
+def test_transpose_shifts_pitch_without_breaking_note_off():
+    from pynth.engine import Engine
+    ps = ParamStore()
+    eng = Engine(ps, 44100)
+    eng.note_on(60, 100)
+    eng.render(256)
+    ps.set("voice.transpose", 7)              # waehrend die Note klingt
+    eng.render(256)
+    eng.note_off(60)
+    eng.render(256)
+    assert all(v.released or not v.active for v in eng.voices.list)
+
+
+def test_transpose_raises_pitch_by_semitones():
+    import numpy as np
+    from pynth.engine import Engine
+
+    def peak(tr):
+        ps = ParamStore()
+        for k, v in {"osc1.wave": "sine", "mix.osc2": 0.0, "fx.analog": 0.0, "fx.reverb_mix": 0.0,
+                     "filter.cutoff": 18000, "voice.transpose": tr}.items():
+            ps.set(k, v)
+        eng = Engine(ps, 44100)
+        eng.note_on(57, 100)                  # A3 = 220 Hz
+        x = np.concatenate([eng.render(512) for _ in range(40)])[4096:]
+        spec = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        return np.argmax(spec) * 44100 / len(x)
+    assert peak(12) / peak(0) == pytest.approx(2.0, rel=0.03)

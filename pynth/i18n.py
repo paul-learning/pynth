@@ -248,6 +248,7 @@ EN = {
     "an": "on",
     "Tonhöhe": "Pitch",
     "Modus": "Mode",
+    "Transponieren": "Transpose",
     "Muster": "Pattern",
     "Arp an": "Arp on",
     "Arp aus": "Arp off",

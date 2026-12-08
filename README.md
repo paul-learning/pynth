@@ -296,7 +296,24 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
 * **LEDs**: alle 9 LEDs (Knöpfe und Schalter) leuchten in der Farbe der Bank, die die Einheit gerade
   steuert, dieselben Farben wie in der Web-UI. Gedimmt auf 20 % (WS2812 voll hell ziehen viel Strom
   am 5-V-Pin). Geschrieben wird nur, wenn sich die Farbe ändert.
-* **Schalter umlegen**: nächste Bank (jede Richtung zählt).
+* **Schalter = Ebene**: auf **1** (Schalter-LED grün) gilt alles oben (Bänke, Looper). Auf **0**
+  (Schalter-LED rot) liegen feste Spielhilfen auf den Knöpfen, unabhängig von den Bänken; die
+  Knopf-LEDs sind dann weiß, heller, wenn etwas eingeschaltet ist:
+
+  | Knopf | Drehen | Drücken |
+  |---|---|---|
+  | 1 | Master-Lautstärke | alle Noten aus |
+  | 2 | Anzahl Stimmen (1–8) | Poly → Mono → Mono+Legato |
+  | 3 | Glide-Zeit | Glide aus/an (merkt sich die Zeit) |
+  | 4 | Arp-Muster | Arp aus → an → Hold |
+  | 5 | Transponieren (±12 Halbtöne) | zurück auf 0 |
+  | 6 | Arp-Teilung (1/4 … 1/16) | – |
+  | 7 | BPM | – |
+  | 8 | Click-Lautstärke | Click an/aus |
+
+  Damit nichts doppelt liegt: diese Regler nicht zusätzlich auf eine Bank legen, die Bänke für den
+  Klang nutzen (Oszillatoren, Filter, Hüllkurve, LFO, Effekte). „Stimmen“ und „Transponieren“ sind
+  neue Regler (Bereich Stimmen); wie die anderen Spielhilfen gehören sie nicht zum Preset.
 * **Mehrere Einheiten** (Adresse per Register `0xFF` umstellbar, bis zu 4 = 32 Drehgeber):
   `--encoders 0x41,0x42,...`. Die erste Einheit steuert die aktive Bank, jede weitere die
   jeweils nächste Bank; mit 4 Einheiten liegen alle 32 Regler gleichzeitig unter den Fingern.

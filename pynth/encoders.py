@@ -6,7 +6,9 @@ Belegung (siehe README "Encoder-Einheit"):
   Knopf 6/7/8        Looper Stop / Play / Record
   Knopf 5 gedrueckt drehen  Looper-Takte -/+ (eine Raste = ein Takt), der Regler auf Knob 5 bleibt
   LEDs              leuchten in der Farbe der Bank, die die Einheit gerade steuert
-  Schalter umlegen  naechste Bank (jede Richtung zaehlt)
+  Schalter auf 1    Ebene Baenke (alles oben), Schalter-LED gruen
+  Schalter auf 0    Ebene global (GLOBAL_LAYER: Lautstaerke, Stimmen, Glide, Arp, Transponieren, BPM,
+                    Click), Schalter-LED rot, Knopf-LEDs weiss (hell = eingeschaltet)
   Mehrere Einheiten (Adresse per Register 0xFF umstellbar): die erste steuert die aktive Bank,
   jede weitere die jeweils naechste Bank (4 Einheiten = alle 32 Regler gleichzeitig).
 
@@ -164,9 +166,9 @@ class Unit:
         if self.released is None:                # Ruhewert: was die meisten Tasten gerade zeigen
             self.released = max(set(buttons), key=list(buttons).count)
         pressed = [b != self.released for b in buttons]
-        if self.counters is None:                # erste Runde: nur merken
+        if self.counters is None:                # erste Runde: nur merken, Schalterstellung melden (Ebene)
             self.counters, self.buttons, self.switch = list(counters), pressed, switch
-            return ev
+            return [("switch", switch)]
         for k in range(N_ENC):
             d = wrap32(counters[k] - self.counters[k])
             if d and abs(d) <= MAX_JUMP:
@@ -308,6 +310,23 @@ def accel(detents: float) -> float:
 BARS_KNOB = 4                                     # Knopf 5 gedrueckt drehen: Looper-Takte
 PRESS_TRANSPORT = {5: "stop", 6: "play", 7: "record"}   # Knopf 6/7/8 (ctrlconfig.TRANSPORT)
 
+# Ebene "global" (Schalter auf 0): feste Spielhilfen statt der Baenke. Je Knopf (Drehen, Druecken).
+GLOBAL_LAYER = (
+    ("master.volume", "panic"),              # 1 Lautstaerke / alle Noten aus
+    ("voice.count", "voice_mode"),           # 2 Stimmen / Poly -> Mono -> Mono+Legato
+    ("glide.time", "glide"),                 # 3 Glide-Zeit / Glide an-aus
+    ("arp.mode", "arp"),                     # 4 Arp-Muster / Arp aus -> an -> Hold
+    ("voice.transpose", "transpose_reset"),  # 5 Transponieren / zurueck auf 0
+    ("arp.rate", None),                      # 6 Arp-Teilung
+    ("looper.bpm", None),                    # 7 BPM
+    ("looper.click_level", "click"),         # 8 Click-Lautstaerke / Click an-aus
+)
+VOICE_MODES = (("poly", "off"), ("mono", "off"), ("mono", "on"))     # (voice.mode, voice.legato)
+ARP_STATES = ("off", "on", "hold")
+GLIDE_DEFAULT = 0.1         # Glide wieder an ohne vorherige Zeit
+GLOBAL_DIM, GLOBAL_ON = 0.06, 0.35      # Ebene global: Knopf-LED weiss, heller wenn etwas an ist
+SWITCH_GLOBAL, SWITCH_BANKS = "#ff0000", "#00ff00"   # Schalter-LED: rot = global (0), gruen = Baenke (1)
+
 
 def rgb(hexcolor: str, brightness: float = LED_BRIGHTNESS) -> tuple[int, int, int]:
     """'#f0a03c' -> (r, g, b) gedimmt."""
@@ -316,15 +335,27 @@ def rgb(hexcolor: str, brightness: float = LED_BRIGHTNESS) -> tuple[int, int, in
 
 
 class EncoderBinding:
-    """Ereignisse der Einheiten -> Controller (Baenke, Looper). Einheit u steuert Bank (aktiv + u)."""
+    """Ereignisse der Einheiten -> Controller (Baenke, Looper) oder Ebene "global".
+    Schalter 1 = Baenke (Einheit u steuert Bank aktiv + u), Schalter 0 = GLOBAL_LAYER."""
 
-    def __init__(self, controller, n_banks: int):
+    def __init__(self, controller, n_banks: int, panic=None):
         self.c = controller
         self.n_banks = n_banks
+        self.panic = panic or (lambda: None)          # alle Noten aus (engine.panic)
         self._bars_rest: dict = {}                    # Einheit -> angefangene Raste (Takte)
+        self._global: dict = {}                       # Einheit -> Schalter auf 0
+        self._glide = GLIDE_DEFAULT                   # letzte Glide-Zeit fuer "an"
+
+    def is_global(self, unit: Unit) -> bool:
+        return self._global.get(unit.index, False)
 
     def __call__(self, unit: Unit, ev: tuple):
         kind = ev[0]
+        if kind == "switch":
+            self._global[unit.index] = ev[1] == 0
+            return
+        if self.is_global(unit):
+            return self._global_event(ev)
         if kind == "turn":
             _, k, counts, held = ev
             if k == BARS_KNOB and held:               # Takte statt Regler
@@ -344,10 +375,62 @@ class EncoderBinding:
                 self.c.transport(PRESS_TRANSPORT[ev[1]])
             elif ev[1] == BARS_KNOB:
                 self._bars_rest[unit.index] = 0.0
-        elif kind == "switch":
-            self.c.next_bank()
+
+    # ----------------------------- Ebene global -----------------------------
+    def _global_event(self, ev: tuple):
+        if ev[0] == "turn":
+            _, k, counts, _ = ev
+            detents = counts / COUNTS_PER_DETENT
+            self.c.nudge_param(GLOBAL_LAYER[k][0], detents, accel=accel(detents))
+        elif ev[0] == "press":
+            action = GLOBAL_LAYER[ev[1]][1]
+            if action:
+                getattr(self, "_press_" + action)()
+
+    def _set(self, pid: str, value):
+        self.c.params.set(pid, value, source="midi")
+
+    def _press_panic(self):
+        self.panic()
+
+    def _press_voice_mode(self):
+        v = self.c.params.values
+        cur = (v["voice.mode"], v["voice.legato"] if v["voice.mode"] == "mono" else "off")
+        i = VOICE_MODES.index(cur) if cur in VOICE_MODES else -1
+        mode, legato = VOICE_MODES[(i + 1) % len(VOICE_MODES)]
+        self._set("voice.mode", mode)
+        if mode == "mono":
+            self._set("voice.legato", legato)
+
+    def _press_glide(self):
+        cur = self.c.params.values["glide.time"]
+        if cur > 0:
+            self._glide = cur
+            self._set("glide.time", 0.0)
+        else:
+            self._set("glide.time", self._glide)
+
+    def _press_arp(self):
+        cur = self.c.params.values["arp.on"]
+        i = ARP_STATES.index(cur) if cur in ARP_STATES else -1
+        self._set("arp.on", ARP_STATES[(i + 1) % len(ARP_STATES)])
+
+    def _press_transpose_reset(self):
+        self._set("voice.transpose", 0)
+
+    def _press_click(self):
+        self._set("looper.click", "off" if self.c.params.values["looper.click"] == "on" else "on")
+
+    def _global_on(self) -> list[bool]:
+        """Je Knopf: ist etwas eingeschaltet? (hellere LED)"""
+        v = self.c.params.values
+        return [False, v["voice.mode"] == "mono", v["glide.time"] > 0, v["arp.on"] != "off",
+                v["voice.transpose"] != 0, False, False, v["looper.click"] == "on"]
 
     def leds(self, unit: Unit) -> list:
-        """Alle LEDs der Einheit in der Farbe ihrer Bank."""
+        """Baenke: alle LEDs in der Farbe der Bank, Schalter gruen. Global: weiss (hell = an), Schalter rot."""
+        if self.is_global(unit):
+            knobs = [rgb("#ffffff", GLOBAL_ON if on else GLOBAL_DIM) for on in self._global_on()]
+            return knobs + [rgb(SWITCH_GLOBAL)]
         bank = (self.c.bank + unit.index) % self.n_banks
-        return [rgb(BANK_COLORS[bank % len(BANK_COLORS)])] * N_LEDS
+        return [rgb(BANK_COLORS[bank % len(BANK_COLORS)])] * (N_LEDS - 1) + [rgb(SWITCH_BANKS)]
