@@ -181,7 +181,9 @@ def build_encoders(args, controller):
     from . import encoders
     from .ctrlconfig import N_PADS
     addrs = getattr(args, "encoders", encoders.DEFAULT_ADDRESSES)     # schon geprueft (__main__)
-    bus = getattr(args, "i2c_bus", encoders.DEFAULT_BUS)
+    bus = getattr(args, "i2c_bus", None)
+    if bus is None:
+        bus = encoders.auto_bus()
     if not addrs or not encoders.available(bus):
         return None
     return encoders.EncoderPoller(addrs, encoders.EncoderBinding(controller, N_PADS),

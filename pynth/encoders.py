@@ -46,6 +46,7 @@ BACKOFF_START = 2.0           # nach einem Timeout der Einheit Zeit lassen
 BACKOFF_MAX = 30.0
 
 DEFAULT_BUS = 1
+OWN_BUS = 3                 # eigener Bus nur fuer die Encoder (i2c-gpio, README): geht vor, wenn es ihn gibt
 I2C_SLAVE = 0x0703          # linux/i2c-dev.h: Adresse fuer read/write waehlen
 DEFAULT_ADDRESSES = (0x41,)
 
@@ -245,6 +246,12 @@ class EncoderPoller:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=2)
+
+
+def auto_bus(exists=os.path.exists) -> int:
+    """Bus fuer die Encoder ohne --i2c-bus: der eigene Bus (OWN_BUS), wenn eingerichtet, sonst Bus 1.
+    Auf dem eigenen Bus kann eine haengende Einheit den DAC (0x4C an Bus 1) nicht blockieren."""
+    return OWN_BUS if exists(f"/dev/i2c-{OWN_BUS}") else DEFAULT_BUS
 
 
 def available(bus: int = DEFAULT_BUS) -> bool:

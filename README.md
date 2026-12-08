@@ -280,7 +280,8 @@ Alle Bänke starten leer und werden selbst belegt:
 
 ### Encoder-Einheit am I2C-Bus (M5Stack 8-Encoder, U153)
 
-Acht Drehgeber mit Taste und ein Schalter, direkt am Pi (I2C-Bus 1, Adresse `0x41`).
+Acht Drehgeber mit Taste und ein Schalter, direkt am Pi (Adresse `0x41`, am besten auf einem eigenen
+I2C-Bus, siehe unten).
 Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
 
 * **Drehen**: verstellt den Regler, der in der aktiven Bank auf Knob 1–8 liegt (dieselbe
@@ -293,7 +294,7 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
 * **Mehrere Einheiten** (Adresse per Register `0xFF` umstellbar, bis zu 4 = 32 Drehgeber):
   `--encoders 0x41,0x42,...`. Die erste Einheit steuert die aktive Bank, jede weitere die
   jeweils nächste Bank; mit 4 Einheiten liegen alle 32 Regler gleichzeitig unter den Fingern.
-* **Aus**: `--encoders off`. Ohne Einheit oder ohne `/dev/i2c-1` läuft pynth normal
+* **Aus**: `--encoders off`. Ohne Einheit oder ohne I2C-Bus läuft pynth normal
   (nur ein Hinweis im Log). Die Einheit darf auch später eingesteckt werden.
 * **Einrichtung am Pi**: I2C an (`raspi-config`), in `/boot/firmware/config.txt`
   `dtparam=i2c_arm_baudrate=50000` (bei 100 kHz laufen Abfragen der Einheit in Timeouts),
@@ -304,6 +305,22 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
   (Lesen am Stück hängt die Einheit auf). Eine Runde über alles dauert so etwa 0,4 s. Nach einem
   Fehler wartet pynth immer länger (2 s bis 30 s) und liest danach neu ein, ohne dass ein Regler springt. Hängt die
   Einheit nach vielen Timeouts ganz, hilft nur Aus- und Einstecken.
+* **Eigener I2C-Bus (empfohlen)**: Der DAC-HAT hängt an Bus 1 (GPIO 2/3, Adresse `0x4C`). Hängt die
+  Einheit dort, hält sie den Bus fest; der DAC kann dann seinen Codec nicht wecken
+  (`dmesg`: `pcm512x ... ASoC error (-22)`, pynth findet keine Soundkarte) bis zum Neustart.
+  Darum die Einheit an einen eigenen Software-I2C-Bus auf zwei freien Pins hängen. In
+  `/boot/firmware/config.txt`:
+
+  ```
+  dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=5,i2c_gpio_scl=6,i2c_gpio_delay_us=5
+  ```
+
+  Kabel: SDA von Pin 3 auf **Pin 29 (GPIO 5)**, SCL von Pin 5 auf **Pin 31 (GPIO 6)**; 5V und GND
+  bleiben, wo sie sind. Die Pins stören weder den DAC (GPIO 2/3, 18–21) noch ein späteres SPI-Display
+  (GPIO 8–11, 23–25). `i2c_gpio_delay_us=5` ergibt etwa 50 kHz wie bisher. Nach dem Neustart gibt es
+  `/dev/i2c-3`, pynth nimmt ihn von selbst (sonst Bus 1; fest wählen mit `--i2c-bus`). Prüfen:
+  `i2cdetect -y 3` zeigt `41`. Bleibt die Tabelle leer, fehlen Pull-ups an SDA/SCL: je 4,7 kΩ nach
+  3,3 V (Pin 1).
 
 ## WLAN: Hotspot und WLAN-Wechsel
 
