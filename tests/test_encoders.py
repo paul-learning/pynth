@@ -255,6 +255,10 @@ def test_i2c_reads_with_separate_write_and_read_without_holding_gil(monkeypatch)
     monkeypatch.setattr(encoders.os, "read", lambda fd, n: b"")
     with pytest.raises(OSError):
         i2c.read(0x41, 0x60, 1)
+    calls.clear()
+    monkeypatch.setattr(encoders.os, "write", lambda fd, b: calls.append(("write", bytes(b))) or len(b))
+    i2c.write(0x41, 0x70, b"\x01\x02\x03")
+    assert calls == [("write", b"\x70\x01\x02\x03"), ("sleep", encoders.SLOW[1])]
     fast = encoders.I2C(3, sleep=lambda s: None, fast=True)
     assert fast.gaps == encoders.FAST and fast.slow_down() and fast.gaps == encoders.SLOW
     assert not fast.slow_down()
@@ -305,3 +309,40 @@ def test_knobs_6_to_8_drive_looper_and_5_held_changes_bars(tmp_path):
     assert ps.values["mix.osc1"] == 0.5      # Regler auf Knob 5 bleibt
     b(u, ("turn", 4, 2, False))              # losgelassen: wieder der Regler
     assert ps.values["mix.osc1"] > 0.5
+
+
+def test_bank_colors_match_web_ui():
+    import re
+    from pathlib import Path
+    css = (Path(__file__).resolve().parent.parent / "web" / "app.css").read_text()
+    web = dict(re.findall(r"--b([0-3]):(#[0-9a-fA-F]{6})", css))
+    assert [web[str(i)].lower() for i in range(4)] == list(encoders.BANK_COLORS)
+
+
+def test_leds_show_bank_color_and_are_written_only_on_change(tmp_path):
+    class LedBus(FakeBus):
+        def __init__(self):
+            super().__init__()
+            self.writes = []
+
+        def write(self, addr, reg, data):
+            if self.fail:
+                self.fail -= 1
+                raise OSError(110, "Connection timed out")
+            self.writes.append((addr, reg, bytes(data)))
+    ps, c = ctrl(tmp_path)
+    bus = LedBus()
+    b = EncoderBinding(c, 4)
+    p = EncoderPoller((0x41,), b, bus_factory=lambda: bus, clock=Clock())
+    p._bus = bus
+    p.poll_once()
+    orange = bytes(encoders.rgb(encoders.BANK_COLORS[0]))
+    assert bus.writes == [(0x41, 0x70 + 3 * i, orange) for i in range(9)]
+    assert max(orange) <= 255 * encoders.LED_BRIGHTNESS + 1        # gedimmt
+    bus.writes.clear()
+    p.poll_once()
+    assert bus.writes == []                                         # nichts geaendert: nichts schreiben
+    c.set_bank(1)
+    p.poll_once()
+    blue = bytes(encoders.rgb(encoders.BANK_COLORS[1]))
+    assert len(bus.writes) == 9 and all(w[2] == blue for w in bus.writes)

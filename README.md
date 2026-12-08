@@ -293,6 +293,9 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
 * **Looper**: Knopf 6 = Stop, Knopf 7 = Play, Knopf 8 = Record. **Knopf 5 gedrückt drehen**: links
   einen Takt weniger, rechts einen mehr (eine Raste = ein Takt); der Regler auf Knob 5 bleibt dabei,
   wie er ist. Nur gedreht (nicht gedrückt) verstellt Knob 5 wie die anderen seinen Regler.
+* **LEDs**: alle 9 LEDs (Knöpfe und Schalter) leuchten in der Farbe der Bank, die die Einheit gerade
+  steuert, dieselben Farben wie in der Web-UI. Gedimmt auf 20 % (WS2812 voll hell ziehen viel Strom
+  am 5-V-Pin). Geschrieben wird nur, wenn sich die Farbe ändert.
 * **Schalter umlegen**: nächste Bank (jede Richtung zählt).
 * **Mehrere Einheiten** (Adresse per Register `0xFF` umstellbar, bis zu 4 = 32 Drehgeber):
   `--encoders 0x41,0x42,...`. Die erste Einheit steuert die aktive Bank, jede weitere die
