@@ -10,7 +10,6 @@ Belegung (siehe README "Encoder-Einheit"):
 Register (vom Pi aus getestet): Zaehler 0x00 + 4*i (int32, little endian, mit Vorzeichen,
 2 Schritte pro Raste), Tasten 0x50 + i (1 Byte), Schalter 0x60 (1 Byte).
 
-Zuerst lesen wir alle Zaehler bzw. Tasten am Stueck (ein Zugriff), klappt das nicht, einzeln.
 Die Einheit ist empfindlich: schnelle Lesezugriffe hintereinander und SMBus-Blocklesen laufen in
 Timeouts, nach vielen Timeouts haengt sie bis zum Aus- und Einstecken. Darum lesen wir immer
 "Register schreiben, kurz warten, lesen" als zwei getrennte Zugriffe (i2c_rdwr), mit Pausen
@@ -41,7 +40,7 @@ MAX_JUMP = 400              # groessere Spruenge zwischen zwei Abfragen: Einheit
 WRITE_GAP = 0.005           # zwischen "Register schreiben" und "lesen"
 READ_GAP = 0.02             # nach jedem Lesen (sonst Timeouts)
 POLL_GAP = 0.01             # nach jeder Runde ueber alle Einheiten
-BACKOFF_START = 0.5
+BACKOFF_START = 2.0           # nach einem Timeout der Einheit Zeit lassen
 BACKOFF_MAX = 30.0
 
 DEFAULT_BUS = 1
@@ -107,7 +106,6 @@ class Unit:
     turned: list = field(default_factory=lambda: [False] * N_ENC)   # waehrend des Drueckens gedreht
     switch: int | None = None
     online: bool = False
-    bulk: bool = True                            # alle Zaehler in einem Zugriff; bei Fehler einzeln
     failures: int = 0
     retry_at: float = 0.0
 
@@ -162,13 +160,9 @@ class EncoderPoller:
 
     # ----------------------------- Lesen -----------------------------
     def _read(self, u: Unit) -> tuple[list[int], bytes, int]:
+        """Einzeln, wie am Pi getestet (je Zaehler 4 Byte, je Taste 1 Byte). Lesen am Stueck
+        (32 Byte) laeuft in einen Timeout und kann die Einheit bis zum Aus-/Einstecken aufhaengen."""
         b = self._bus
-        if u.bulk:                                  # 3 Zugriffe statt 17: Drehen fuehlt sich direkter an
-            raw = b.read(u.address, REG_COUNTER, 4 * N_ENC)
-            counters = [int.from_bytes(raw[4 * k:4 * k + 4], "little", signed=True) for k in range(N_ENC)]
-            buttons = bytes(b.read(u.address, REG_BUTTON, N_ENC))
-            return counters, buttons, b.read(u.address, REG_SWITCH, 1)[0]
-        # einzeln, wie am Pi getestet (je Zaehler 4 Byte, je Taste 1 Byte)
         counters = [int.from_bytes(b.read(u.address, REG_COUNTER + 4 * k, 4), "little", signed=True)
                     for k in range(N_ENC)]
         buttons = bytes(b.read(u.address, REG_BUTTON + k, 1)[0] for k in range(N_ENC))
@@ -183,9 +177,6 @@ class EncoderPoller:
         try:
             raw = self._read(u)
         except OSError as e:
-            if u.bulk:                              # Firmware kann kein Lesen am Stueck: einzeln weiter
-                u.bulk = False
-                log.info("Encoder 0x%02x: Lesen am Stueck klappt nicht (%s), lese einzeln", u.address, e)
             u.failures += 1
             u.reset()
             wait = min(BACKOFF_MAX, BACKOFF_START * 2 ** min(u.failures - 1, 10))
@@ -194,7 +185,8 @@ class EncoderPoller:
                 log.warning("Encoder 0x%02x antwortet nicht mehr (%s), neuer Versuch in %.1f s",
                             u.address, e, wait)
             elif u.failures == 1:
-                log.info("Encoder 0x%02x nicht gefunden (%s), versuche es weiter", u.address, e)
+                log.info("Encoder 0x%02x nicht gefunden (%s), versuche es weiter. Haengt die Einheit "
+                         "(Timeouts), hilft Aus- und Einstecken", u.address, e)
             u.online = False
             return
         if not u.online:

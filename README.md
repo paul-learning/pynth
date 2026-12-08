@@ -299,9 +299,9 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
   `dtparam=i2c_arm_baudrate=50000` (bei 100 kHz laufen Abfragen der Einheit in Timeouts),
   `~/pynth_venv/bin/pip install -r requirements.txt` (bringt `smbus2`) und `sudo usermod -aG i2c pynth` (Dienst-Benutzer darf an den Bus).
 * Die Einheit ist empfindlich: gelesen wird in einem eigenen Thread, immer „Register schreiben,
-  5 ms warten, lesen“ und 20 ms Pause nach jedem Zugriff. Zuerst alle Zähler am Stück, klappt das
-  nicht, einzeln (dann reagiert sie träger, Log: „lese einzeln“). Nach einem Fehler wartet pynth
-  immer länger (bis 30 s) und liest danach neu ein, ohne dass ein Regler springt. Hängt die
+  5 ms warten, lesen“ und 20 ms Pause nach jedem Zugriff, jeder Zähler und jede Taste einzeln
+  (Lesen am Stück hängt die Einheit auf). Eine Runde über alles dauert so etwa 0,4 s. Nach einem
+  Fehler wartet pynth immer länger (2 s bis 30 s) und liest danach neu ein, ohne dass ein Regler springt. Hängt die
   Einheit nach vielen Timeouts ganz, hilft nur Aus- und Einstecken.
 
 ## WLAN: Hotspot und WLAN-Wechsel
@@ -387,14 +387,18 @@ Achtung: Ausschalten kann jeder im selben WLAN (oder im Hotspot), es gibt keine 
 `git pull --ff-only origin main` (als `pynth`, ohne sudo), zeigt die neuen Änderungen, übersetzt
 einen geänderten C-Kern gleich mit und startet sich dann neu; die Seite lädt von selbst neu.
 Ist nichts Neues da, startet nichts neu. Klappt der Pull nicht (kein Internet, lokale Änderungen,
-Pi nicht auf `main`), steht der Fehler in der UI und es wird nicht neu gestartet. Ändert ein Update
-die Dienst-Datei, die sudo-Regel, `requirements.txt` oder das WLAN-Skript, steht dabei, was man per
-SSH noch ausführen muss. Die PIN ist nur als Hash in `pin.json` gespeichert (nicht im Repo); nach
+Pi nicht auf `main`), steht der Fehler in der UI und es wird nicht neu gestartet. Ist
+`requirements.txt` anders als bei der letzten Installation, installiert Pynth vor dem Probelauf
+die Pakete selbst (`pip install -r requirements.txt` in der venv, als `pynth`; schon passende
+Pakete bleiben, wie sie sind). Klappt das nicht (z.B. kein Internet), geht das Repo zurück wie bei
+einem kaputten Probelauf. Ändert ein Update die Dienst-Datei, die sudo-Regel oder das WLAN-Skript,
+steht dabei, was man per SSH noch ausführen muss. Die PIN ist nur als Hash in `pin.json` gespeichert (nicht im Repo); nach
 5 falschen Versuchen ist das Update 5 Minuten gesperrt. Das sudo-Passwort geht nie über den Browser.
 
 **Rückweg, wenn ein Update kaputt ist** (#62), in zwei Stufen:
 1. Vor dem Neustart rendert der neue Stand einmal eine kurze Demo (`python -m pynth --render`).
-   Klappt das nicht (Importfehler, C-Kern lässt sich nicht übersetzen, Absturz), geht das Repo
+   Klappt das nicht (Importfehler, C-Kern lässt sich nicht übersetzen, Absturz) oder schon vorher
+   die Installation neuer Python-Pakete nicht, geht das Repo
    sofort zurück auf den alten Commit, Pynth läuft ohne Neustart weiter, der Fehler steht in der UI.
 2. Nach dem Neustart muss der neue Stand „spielbereit“ melden (wie die Status-LED, an systemd per
    `Type=notify`). Stürzt er zweimal ab oder hängt länger als 180 s, setzt

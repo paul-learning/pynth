@@ -129,17 +129,13 @@ def test_backoff_grows_and_is_capped():
     assert max(waits) == encoders.BACKOFF_MAX
 
 
-def test_bulk_read_falls_back_to_single_reads():
-    bus = FakeBus(bulk_ok=False)
-    p, got, clock = make_poller(bus)
-    p.poll_once()
-    u = p.units[0]
-    assert not u.bulk and not u.online
-    clock.t = u.retry_at
+def test_reads_only_small_single_registers():
+    bus = FakeBus(bulk_ok=False)              # Lesen am Stueck haengt die Einheit auf: nie versuchen
+    p, got, _ = make_poller(bus)
     p.poll_once()
     bus.counters[7] = 2
     p.poll_once()
-    assert u.online and got == [(0, ("turn", 7, 2, False))]
+    assert p.units[0].online and got == [(0, ("turn", 7, 2, False))]
 
 
 def test_press_and_turn_in_same_poll_is_no_tap():

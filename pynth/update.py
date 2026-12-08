@@ -6,6 +6,10 @@ Anmeldung hat, ist es durch eine kurze PIN geschuetzt (nicht das System-Passwort
 unverschluesselt uebers WLAN gehen). Gesetzt wird sie am Pi mit `python -m pynth --set-pin`,
 gespeichert nur als Hash in pin.json. Nach 5 Fehlversuchen ist 5 Minuten Pause.
 
+Neue Python-Pakete: hat sich requirements.txt seit der letzten Installation geaendert, laeuft
+vor dem Probelauf pip install -r requirements.txt in der venv von pynth; klappt das nicht, geht
+das Repo ohne Neustart zurueck.
+
 Rueckweg: vor dem Neustart rendert der neue Stand einmal zur Probe (--render), sonst
 zurueck auf den alten Commit ohne Neustart. Danach merkt update-pending.json den alten Commit;
 wird der neue Stand nach dem Neustart nicht spielbereit, setzt deploy/update_guard.py (vor
@@ -40,6 +44,8 @@ MAX_FAILS, LOCK_S = 5, 300
 GUARD = Path("/usr/local/lib/pynth/update_guard.py")   # von deploy/install-system.sh
 PENDING, RESULT = "update-pending.json", "update-result.json"   # wie in deploy/update_guard.py
 SMOKE_TIMEOUT = 180
+PIP_TIMEOUT = 900           # Pakete ohne fertiges Rad baut der Pi selbst, das dauert
+REQ_STAMP = "requirements-installed.json"   # Hash der zuletzt installierten requirements.txt (Nutzerdaten)
 
 
 def _hash(pin: str, salt: bytes, iterations: int = PIN_ITER) -> str:
@@ -203,24 +209,23 @@ class Updater:
         notes = []
         if changed & {"deploy/pynth.service", "deploy/pynth-system.sudoers", "deploy/update_guard.py"}:
             notes.append(Msg("Dienst-Datei/sudo-Regel geändert: per SSH {cmd} ausführen.", cmd=self.setup_cmd))
-        if "requirements.txt" in changed:
-            notes.append(Msg("requirements.txt geändert: per SSH {cmd}",
-                             cmd=f"{sys.executable} -m pip install -r {self.repo}/requirements.txt"))
         if any(f.startswith("deploy/pynth-wifi") or f == "deploy/install-wifi.sh" for f in changed):
             notes.append(Msg("WLAN-Skript geändert: per SSH {cmd}", cmd=install_cmd(self.repo, "install-wifi.sh")))
         for n in notes:
             self._say(Msg("Hinweis: {note}", note=n))
+        # Neue Pakete (requirements.txt) vor dem Probelauf, damit er sie schon mitprueft
+        req = self._requirements_pending()
+        if req:
+            self._say("Installiere Python-Pakete (requirements.txt) ...")
+            err = self._pip_install()
+            if err:
+                return self._back(old, Msg("Python-Pakete ließen sich nicht installieren."), err)
+            self._mark_requirements(req)
         # Probelauf im neuen Stand: baut dabei auch den C-Kern, dann startet Pynth gleich schnell
         self._say("Übersetze den C-Kern ..." if "pynth/_kernel.c" in changed else "Teste den neuen Stand ...")
         err = self._smoke_test()
         if err:
-            if self._git("reset", "--hard", old).returncode == 0:
-                self._precompile()              # C-Kern des alten Stands (meist noch im Cache)
-                head = Msg("Der neue Stand startet nicht. Zurück auf den alten Stand, Pynth läuft weiter wie vorher.")
-            else:
-                head = Msg("Der neue Stand startet nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}",
-                           old=old[:12])
-            return self._say(lines(head, err), "error")
+            return self._back(old, Msg("Der neue Stand startet nicht."), err)
         self._precompile()
         if not GUARD.exists():
             self._say(Msg("Hinweis: {note}", note=Msg(
@@ -239,6 +244,48 @@ class Updater:
                 (self.data / PENDING).unlink(missing_ok=True)
             self._say(Msg("Neustart fehlgeschlagen: {e}. Das Update ist geladen, wirkt aber erst nach einem Neustart.",
                           e=(r.stderr or r.stdout).strip()[-300:] or str(r.returncode)), "error")
+
+    def _back(self, old: str, why, err):
+        """Vor dem Neustart gescheitert: Repo zurueck auf old, Pynth laeuft unveraendert weiter."""
+        if self._git("reset", "--hard", old).returncode == 0:
+            self._precompile()                  # C-Kern des alten Stands (meist noch im Cache)
+            head = Msg("{why} Zurück auf den alten Stand, Pynth läuft weiter wie vorher.", why=why)
+        else:
+            head = Msg("{why} Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}", why=why, old=old[:12])
+        return self._say(lines(head, err), "error")
+
+    # ----------------------------- Python-Pakete -----------------------------
+    def _requirements_pending(self) -> str | None:
+        """Hash von requirements.txt, wenn sie seit der letzten erfolgreichen Installation (REQ_STAMP)
+        anders ist, sonst None. Ohne Stempel (z.B. von Hand installiert) einmal installieren:
+        pip laesst Vorhandenes stehen, das kostet nur ein paar Sekunden."""
+        req = self.repo / "requirements.txt"
+        if not self.data or not req.exists():
+            return None
+        h = hashlib.sha256(req.read_bytes()).hexdigest()[:16]
+        stamp = load_json(self.data / REQ_STAMP)
+        return None if isinstance(stamp, dict) and stamp.get("hash") == h else h
+
+    def _mark_requirements(self, h: str):
+        save_json(self.data / REQ_STAMP, {"hash": h, "time": time.time()}, backup=False)
+
+    def _pip_install(self):
+        """pip install -r requirements.txt in die laufende Umgebung (venv von pynth, kein root).
+        Standard-Strategie "only-if-needed": schon passende Pakete bleiben, wie sie sind. So laeuft
+        auch der alte Stand nach einem Rueckweg weiter (er braucht die neuen Pakete nur nicht).
+        Leer = gut, sonst die letzten Zeilen der Fehlermeldung."""
+        cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-q",
+               "-r", str(self.repo / "requirements.txt")]
+        try:
+            r = subprocess.run(cmd, cwd=str(self.repo), capture_output=True, text=True, timeout=PIP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return Msg("pip nach {n} s abgebrochen (Internet?)", n=PIP_TIMEOUT)
+        except OSError as e:
+            return str(e)
+        if r.returncode == 0:
+            return ""
+        out = (r.stderr or r.stdout).strip().splitlines()
+        return "\n".join(out[-6:]) or Msg("Fehler {code}", code=r.returncode)
 
     def _smoke_test(self):
         """Neuen Stand in einem eigenen Prozess eine kurze Demo rendern lassen.

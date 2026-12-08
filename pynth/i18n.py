@@ -450,7 +450,9 @@ EN = {
     "Hotspot-Passwort geaendert": "Hotspot password changed",
     "WLAN ist gerade beschaeftigt, bitte nochmal": "Wi-Fi is busy right now, please try again",
     "Dienst-Datei/sudo-Regel geändert: per SSH {cmd} ausführen.": "Service file/sudo rule changed: run {cmd} via SSH.",
-    "requirements.txt geändert: per SSH {cmd}": "requirements.txt changed: via SSH {cmd}",
+    "Installiere Python-Pakete (requirements.txt) ...": "Installing Python packages (requirements.txt) ...",
+    "Python-Pakete ließen sich nicht installieren.": "Python packages could not be installed.",
+    "pip nach {n} s abgebrochen (Internet?)": "pip stopped after {n} s (internet?)",
     "WLAN-Skript geändert: per SSH {cmd}": "Wi-Fi script changed: via SSH {cmd}",
     "Übersetze den C-Kern ...": "Compiling the C core ...",
     "Teste den neuen Stand ...": "Testing the new version ...",
@@ -501,10 +503,11 @@ EN = {
     "Adresse: kein Netz": "Address: no network",
     " (PR #{n})": " (PR #{n})",
     ", nach fehlgeschlagenem Update zurückgesetzt": ", rolled back after a failed update",
-    "Der neue Stand startet nicht. Zurück auf den alten Stand, Pynth läuft weiter wie vorher.":
-        "The new version does not start. Back to the old version, Pynth keeps running as before.",
-    "Der neue Stand startet nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}":
-        "The new version does not start, going back failed. Via SSH: git reset --hard {old}",
+    "Der neue Stand startet nicht.": "The new version does not start.",
+    "{why} Zurück auf den alten Stand, Pynth läuft weiter wie vorher.":
+        "{why} Back to the old version, Pynth keeps running as before.",
+    "{why} Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}":
+        "{why} Going back failed. Via SSH: git reset --hard {old}",
     "Probelauf nach {n} s abgebrochen": "Test run stopped after {n} s",
     "Ohne Rückweg, falls der neue Stand nach dem Neustart nicht läuft. Einrichten per SSH: {cmd}":
         "No way back if the new version does not run after the restart. Set up via SSH: {cmd}",

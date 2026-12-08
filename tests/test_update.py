@@ -108,6 +108,61 @@ def test_good_update_restarts_and_is_confirmed_when_ready(repos, monkeypatch):
     assert after.status()["update_state"] == "done"
 
 
+@pytest.fixture
+def repos_req(tmp_path):
+    """Wie repos, aber der neue Stand bringt requirements.txt mit."""
+    origin, pi, work = tmp_path / "origin.git", tmp_path / "pi", tmp_path / "work"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(work)], check=True)
+    git(work, "checkout", "-qb", "main")
+    commit(work, "alt")
+    git(work, "push", "-q", "origin", "main")
+    subprocess.run(["git", "clone", "-q", str(origin), str(pi)], check=True)
+    (work / "requirements.txt").write_text("smbus2>=0.4,<1\n")
+    git(work, "add", "requirements.txt")
+    commit(work, "neu")
+    git(work, "push", "-q", "origin", "main")
+    data = tmp_path / "data"
+    data.mkdir()
+    return pi, data
+
+
+def test_new_requirements_are_installed_before_test_run(repos_req, monkeypatch):
+    pi, data = repos_req
+    sysm, calls, said = make_system(pi, data, monkeypatch)
+    pips = []
+    monkeypatch.setattr(sysm, "_pip_install", lambda: pips.append(1) or "")
+    sysm._do_update()
+    assert pips == [1] and calls == [system.RESTART]
+    assert sysm._requirements_pending() is None          # Stempel: beim naechsten Mal kein pip
+    git(pi, "reset", "-q", "--hard", "HEAD~1")             # alter Stand, gleiche requirements: nichts
+    (pi / "requirements.txt").write_text("smbus2>=0.4,<1\n")
+    assert sysm._requirements_pending() is None
+    (pi / "requirements.txt").write_text("smbus2>=0.5,<1\n")
+    assert sysm._requirements_pending()
+
+
+def test_failed_pip_resets_without_restart(repos_req, monkeypatch):
+    pi, data = repos_req
+    old = git(pi, "rev-parse", "HEAD")
+    sysm, calls, said = make_system(pi, data, monkeypatch)
+    monkeypatch.setattr(sysm, "_pip_install", lambda: "No matching distribution found for smbus2")
+    sysm._do_update()
+    assert git(pi, "rev-parse", "HEAD") == old and calls == []
+    assert said[-1]["state"] == "error" and "No matching distribution" in str(said[-1]["msg"])
+    assert not (data / update.REQ_STAMP).exists()          # naechstes Update versucht es wieder
+
+
+def test_pip_install_uses_running_python(tmp_path, monkeypatch):
+    (tmp_path / "requirements.txt").write_text("x\n")
+    seen = []
+    monkeypatch.setattr(update.subprocess, "run", lambda cmd, **kw: seen.append(cmd)
+                        or subprocess.CompletedProcess(cmd, 0, "", ""))
+    assert update.Updater(lambda *a: None, repo=tmp_path, pin_file=tmp_path / "pin.json")._pip_install() == ""
+    assert seen[0][:4] == [sys.executable, "-m", "pip", "install"]
+    assert seen[0][-1] == str(tmp_path / "requirements.txt")
+
+
 def test_rollback_is_reported_after_start(repos, monkeypatch):
     pi, data = repos
     (data / update.RESULT).write_text(json.dumps({"old": "a" * 40, "new": "b" * 40, "error": ""}))
