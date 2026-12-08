@@ -285,11 +285,11 @@ I2C-Bus, siehe unten).
 Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
 
 * **Drehen**: verstellt den Regler, der in der aktiven Bank auf Knob 1–8 liegt (dieselbe
-  Belegung wie die MIDI-Knobs, siehe Knob-Bänke). Eine Raste = 1/60 des Bereichs, also zwei
-  Umdrehungen für den ganzen Weg. Auswahl-Regler und Stufen (Wellenform, Oktave, Takte):
+  Belegung wie die MIDI-Knobs, siehe Knob-Bänke). Langsam gedreht immer fein: eine Raste = 0,5 %
+  des Bereichs. Schnell gedreht werden die Schritte bis zu 6-mal größer, so geht der ganze Weg
+  trotzdem in wenigen Umdrehungen. Auswahl-Regler und Stufen (Wellenform, Oktave, Takte):
   eine Raste = eine Stufe. Die Live-Ansicht zeigt die Werte mit.
-* **Gedrückt drehen**: 8-mal feiner.
-* **Knopf 1–4 tippen**: Bank 1–4 wählen (wie die Pads). Knopf 5–8 tippen: nichts.
+* **Knopf 1–4 drücken**: Bank 1–4 wählen (wie die Pads), gleich beim Drücken. Knopf 5–8: nichts.
 * **Schalter umlegen**: nächste Bank (jede Richtung zählt).
 * **Mehrere Einheiten** (Adresse per Register `0xFF` umstellbar, bis zu 4 = 32 Drehgeber):
   `--encoders 0x41,0x42,...`. Die erste Einheit steuert die aktive Bank, jede weitere die
@@ -302,7 +302,8 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
   `/dev/i2c-1` direkt, ohne `smbus2` (dessen Zugriff hält den GIL, bei Timeouts bis zu 1 s lang).
 * Die Einheit ist empfindlich: gelesen wird in einem eigenen Thread, immer „Register schreiben,
   5 ms warten, lesen“ und 20 ms Pause nach jedem Zugriff, jeder Zähler und jede Taste einzeln
-  (Lesen am Stück hängt die Einheit auf). Eine Runde über alles dauert so etwa 0,4 s. Nach einem
+  (Lesen am Stück hängt die Einheit auf). Eine Runde über alles dauert an Bus 1 etwa 0,4 s, am eigenen
+  Bus (unten) mit kurzen Pausen etwa 0,1 s; gibt es dort einen Fehler, liest pynth wieder langsam. Nach einem
   Fehler wartet pynth immer länger (2 s bis 30 s) und liest danach neu ein, ohne dass ein Regler springt. Hängt die
   Einheit nach vielen Timeouts ganz, hilft nur Aus- und Einstecken.
 * **Eigener I2C-Bus (empfohlen)**: Der DAC-HAT hängt an Bus 1 (GPIO 2/3, Adresse `0x4C`). Hängt die

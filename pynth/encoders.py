@@ -1,8 +1,8 @@
 """Drehgeber am I2C-Bus: M5Stack 8-Encoder Unit (U153, STM32), 8 Encoder mit Taste + 1 Schalter.
 
 Belegung (siehe README "Encoder-Einheit"):
-  Drehen            Regler der Bank aendern (relativ, springt nie), gedrueckt drehen = fein
-  Knopf 1-4 tippen  Bank 1-4 waehlen (wie die Pads)
+  Drehen            Regler der Bank aendern (relativ, springt nie, fein; schnell drehen = groessere Schritte)
+  Knopf 1-4 druecken Bank 1-4 waehlen (wie die Pads), sofort beim Druecken
   Schalter umlegen  naechste Bank (jede Richtung zaehlt)
   Mehrere Einheiten (Adresse per Register 0xFF umstellbar): die erste steuert die aktive Bank,
   jede weitere die jeweils naechste Bank (4 Einheiten = alle 32 Regler gleichzeitig).
@@ -13,9 +13,10 @@ Register (vom Pi aus getestet): Zaehler 0x00 + 4*i (int32, little endian, mit Vo
 Die Einheit ist empfindlich: schnelle Lesezugriffe hintereinander und SMBus-Blocklesen laufen in
 Timeouts, nach vielen Timeouts haengt sie bis zum Aus- und Einstecken. Darum lesen wir immer
 "Register schreiben, kurz warten, lesen" als zwei getrennte Zugriffe (i2c_rdwr), mit Pausen
-dazwischen, und warten nach einem Fehler immer laenger (bis BACKOFF_MAX). Der Bus laeuft auf
-dem Pi mit 50 kHz (dtparam=i2c_arm_baudrate=50000). Der DAC (0x4C) haengt am selben Bus, wird
-hier aber nie angesprochen.
+dazwischen, und warten nach einem Fehler immer laenger (bis BACKOFF_MAX). Auf Bus 1 (Hardware-I2C,
+50 kHz per dtparam=i2c_arm_baudrate=50000) braucht es lange Pausen (SLOW). Auf dem eigenen Bus
+(OWN_BUS, i2c-gpio) gehen kurze Pausen (FAST, eine Runde ~0,1 s statt ~0,4 s); gibt es dort einen
+Fehler, bleibt es bis zum Neustart bei SLOW. Der DAC (0x4C) an Bus 1 wird nie angesprochen.
 
 Alles laeuft im eigenen Thread "encoders", nie im Audio-Thread. Fehlt /dev/i2c-1 (oder das
 Recht darauf) oder die Einheit, laeuft pynth normal weiter (nur ein Log-Hinweis).
@@ -39,8 +40,9 @@ REG_SWITCH = 0x60
 COUNTS_PER_DETENT = 2
 MAX_JUMP = 400              # groessere Spruenge zwischen zwei Abfragen: Einheit neu gestartet, ignorieren
 
-WRITE_GAP = 0.005           # zwischen "Register schreiben" und "lesen"
-READ_GAP = 0.02             # nach jedem Lesen (sonst Timeouts)
+# (Pause zwischen "Register schreiben" und "lesen", Pause nach jedem Lesen) in s
+SLOW = (0.005, 0.02)        # Bus 1: so am Pi getestet, schneller laeuft in Timeouts
+FAST = (0.0005, 0.002)      # eigener Bus (i2c-gpio): eine Runde ueber 17 Register ~0,1 s
 POLL_GAP = 0.01             # nach jeder Runde ueber alle Einheiten
 BACKOFF_START = 2.0           # nach einem Timeout der Einheit Zeit lassen
 BACKOFF_MAX = 30.0
@@ -73,7 +75,7 @@ def wrap32(d: int) -> int:
 
 
 class I2C:
-    """Lesen nach Art der Einheit: Register schreiben, WRITE_GAP warten, getrennt lesen, READ_GAP warten.
+    """Lesen nach Art der Einheit: Register schreiben, kurz warten, getrennt lesen, warten (gaps).
 
     Direkt ueber /dev/i2c-N mit os.write/os.read (je ein eigener Zugriff mit Stopp, wie i2c_rdwr
     mit einer Nachricht). Nicht smbus2: dessen i2c_rdwr geht durch fcntl.ioctl mit kopiertem Puffer,
@@ -81,10 +83,16 @@ class I2C:
     Sekunde. Dann stehen Web-UI, MIDI und Audio still. os.read/os.write und ioctl mit Zahl geben
     den GIL frei."""
 
-    def __init__(self, bus: int = DEFAULT_BUS, sleep=time.sleep):
+    def __init__(self, bus: int = DEFAULT_BUS, sleep=time.sleep, fast: bool = False):
         self._fd = os.open(f"/dev/i2c-{bus}", os.O_RDWR)
         self._addr: int | None = None
         self._sleep = sleep
+        self.gaps = FAST if fast else SLOW
+
+    def slow_down(self) -> bool:
+        """Nach einem Fehler: lange Pausen. True = war schnell (fuers Log)."""
+        was, self.gaps = self.gaps != SLOW, SLOW
+        return was
 
     def _select(self, addr: int):
         if addr != self._addr:
@@ -96,12 +104,12 @@ class I2C:
             self._select(addr)
             if os.write(self._fd, bytes([reg])) != 1:
                 raise OSError(errno.EIO, "Register nicht geschrieben")
-            self._sleep(WRITE_GAP)
+            self._sleep(self.gaps[0])
             data = os.read(self._fd, n)
             if len(data) != n:
                 raise OSError(errno.EIO, f"{len(data)} statt {n} Byte gelesen")
         finally:
-            self._sleep(READ_GAP)
+            self._sleep(self.gaps[1])
         return data
 
     def close(self):
@@ -119,7 +127,6 @@ class Unit:
     counters: list | None = None                 # None = nach Start/Fehler neu einlesen, nichts melden
     released: int | None = None                  # Tasten-Ruhewert (beim ersten Lesen bestimmt)
     buttons: list = field(default_factory=lambda: [False] * N_ENC)
-    turned: list = field(default_factory=lambda: [False] * N_ENC)   # waehrend des Drueckens gedreht
     switch: int | None = None
     online: bool = False
     failures: int = 0
@@ -129,30 +136,24 @@ class Unit:
         self.counters = None
         self.switch = None
         self.buttons = [False] * N_ENC
-        self.turned = [False] * N_ENC
 
     def update(self, counters: list[int], buttons: bytes, switch: int) -> list[tuple]:
-        """Rohwerte -> Ereignisse ("turn", knob, counts, held) / ("press", knob) / ("switch", value)."""
+        """Rohwerte -> Ereignisse ("turn", knob, counts) / ("press", knob) / ("switch", value).
+        "press" kommt sofort beim Druecken: ein kurzer Tipper geht so nicht verloren, und ein
+        Wackeln am Knopf beim Druecken verhindert ihn nicht."""
         ev: list[tuple] = []
         if self.released is None:                # Ruhewert: was die meisten Tasten gerade zeigen
             self.released = max(set(buttons), key=list(buttons).count)
         pressed = [b != self.released for b in buttons]
         if self.counters is None:                # erste Runde: nur merken
             self.counters, self.buttons, self.switch = list(counters), pressed, switch
-            self.turned = [False] * N_ENC
             return ev
         for k in range(N_ENC):
-            if pressed[k] and not self.buttons[k]:
-                self.turned[k] = False           # neuer Druck
             d = wrap32(counters[k] - self.counters[k])
             if d and abs(d) <= MAX_JUMP:
-                ev.append(("turn", k, d, pressed[k]))
-                if pressed[k]:
-                    self.turned[k] = True
-            if not pressed[k] and self.buttons[k]:
-                if not self.turned[k]:           # getippt (nicht gedrueckt gedreht)
-                    ev.append(("press", k))
-                self.turned[k] = False
+                ev.append(("turn", k, d))
+            if pressed[k] and not self.buttons[k]:
+                ev.append(("press", k))
         if switch != self.switch:
             ev.append(("switch", switch))
         self.counters, self.buttons, self.switch = list(counters), pressed, switch
@@ -193,6 +194,9 @@ class EncoderPoller:
         try:
             raw = self._read(u)
         except OSError as e:
+            slower = getattr(self._bus, "slow_down", None)
+            if slower and slower():
+                log.info("Encoder 0x%02x: Fehler mit kurzen Pausen (%s), lese ab jetzt langsamer", u.address, e)
             u.failures += 1
             u.reset()
             wait = min(BACKOFF_MAX, BACKOFF_START * 2 ** min(u.failures - 1, 10))
@@ -259,6 +263,15 @@ def available(bus: int = DEFAULT_BUS) -> bool:
     return os.path.exists(f"/dev/i2c-{bus}")
 
 
+ACCEL_MAX = 6               # schnell gedreht: hoechstens so viel groessere Schritte
+
+
+def accel(detents: float) -> float:
+    """Beschleunigung aus der Drehgeschwindigkeit (Rasten seit der letzten Abfrage, ~0,1 s):
+    langsam (1-2 Rasten) = fein, jede weitere Raste pro Abfrage macht die Schritte groesser."""
+    return max(1.0, min(ACCEL_MAX, abs(detents) - 1))
+
+
 class EncoderBinding:
     """Ereignisse der Einheiten -> Controller (Baenke). Einheit u steuert Bank (aktiv + u)."""
 
@@ -269,9 +282,10 @@ class EncoderBinding:
     def __call__(self, unit: Unit, ev: tuple):
         kind = ev[0]
         if kind == "turn":
-            _, k, counts, held = ev
+            _, k, counts = ev
             bank = (self.c.bank + unit.index) % self.n_banks
-            self.c.nudge(bank, k, counts / COUNTS_PER_DETENT, fine=held)
+            detents = counts / COUNTS_PER_DETENT
+            self.c.nudge(bank, k, detents, accel=accel(detents))
         elif kind == "press":
             if ev[1] < self.n_banks:
                 self.c.set_bank(ev[1])

@@ -75,26 +75,24 @@ def test_turn_press_switch_events():
     bus.counters[2] = 4
     bus.switch = 1
     p.poll_once()
-    assert got == [(0, ("turn", 2, 4, False)), (0, ("switch", 1))]
+    assert got == [(0, ("turn", 2, 4)), (0, ("switch", 1))]
     got.clear()
-    bus.buttons[0] = 0                       # druecken ...
+    bus.buttons[0] = 0                       # druecken: sofort, nicht erst beim Loslassen
     p.poll_once()
-    bus.buttons[0] = 1                       # ... loslassen = tippen
+    assert got == [(0, ("press", 0))]
+    bus.buttons[0] = 1
     p.poll_once()
     assert got == [(0, ("press", 0))]
 
 
-def test_turning_while_held_is_fine_and_no_press():
+def test_press_counts_even_if_knob_wobbles():
     bus = FakeBus()
     p, got, _ = make_poller(bus)
     p.poll_once()
     bus.buttons[1] = 0
+    bus.counters[1] = -2                     # beim Druecken leicht verdreht
     p.poll_once()
-    bus.counters[1] = -2
-    p.poll_once()
-    bus.buttons[1] = 1
-    p.poll_once()
-    assert got == [(0, ("turn", 1, -2, True))]
+    assert got == [(0, ("turn", 1, -2)), (0, ("press", 1))]
 
 
 def test_errors_back_off_and_rebaseline_without_jump():
@@ -135,14 +133,7 @@ def test_reads_only_small_single_registers():
     p.poll_once()
     bus.counters[7] = 2
     p.poll_once()
-    assert p.units[0].online and got == [(0, ("turn", 7, 2, False))]
-
-
-def test_press_and_turn_in_same_poll_is_no_tap():
-    u = Unit(0x41)
-    u.update([0] * 8, bytes([1] * 8), 0)
-    u.update([2] + [0] * 7, bytes([0] + [1] * 7), 0)
-    assert u.update([2] + [0] * 7, bytes([1] * 8), 0) == []
+    assert p.units[0].online and got == [(0, ("turn", 7, 2))]
 
 
 def test_unit_ignores_huge_jump():
@@ -162,7 +153,7 @@ def test_failing_unit_does_not_block_second_unit():
     p.poll_once()
     bus.counters[0] = 2
     p.poll_once()
-    assert got == [(1, ("turn", 0, 2, False))]
+    assert got == [(1, ("turn", 0, 2))]
 
 
 # ----------------------------- Controller -----------------------------
@@ -171,14 +162,14 @@ def ctrl(tmp_path):
     return ps, Controller(ps, tmp_path / "controller.json")
 
 
-def test_nudge_relative_and_fine(tmp_path):
+def test_nudge_relative_and_faster_when_turned_fast(tmp_path):
     ps, c = ctrl(tmp_path)
     c.assign(0, 0, "mix.osc1")
     ps.set("mix.osc1", 0.5)
     c.nudge(0, 0, 6)
     assert ps.values["mix.osc1"] == pytest.approx(0.5 + 6 / ENC_DETENTS_FULL)
-    c.nudge(0, 0, -6, fine=True)
-    assert 0.5 < ps.values["mix.osc1"] < 0.5 + 6 / ENC_DETENTS_FULL
+    c.nudge(0, 0, -6, accel=3)
+    assert ps.values["mix.osc1"] == pytest.approx(0.5 - 12 / ENC_DETENTS_FULL)
     c.nudge(0, 0, -1000)
     assert ps.values["mix.osc1"] == 0.0
 
@@ -218,8 +209,8 @@ def test_binding_banks_press_switch_and_second_unit(tmp_path):
     b(first, ("press", 6))                   # Knopf 7: keine Bank
     assert c.bank == 1
     before = ps.values["mix.osc1"], ps.values["mix.osc2"]
-    b(first, ("turn", 0, 2, False))          # erste Einheit: aktive Bank (2)
-    b(second, ("turn", 0, 2, False))         # zweite Einheit: naechste Bank (3)
+    b(first, ("turn", 0, 2))          # erste Einheit: aktive Bank (2)
+    b(second, ("turn", 0, 2))         # zweite Einheit: naechste Bank (3)
     assert ps.values["mix.osc1"] > before[0] and ps.values["mix.osc2"] > before[1]
     b(first, ("switch", 0))
     assert c.bank == 2
@@ -259,13 +250,36 @@ def test_i2c_reads_with_separate_write_and_read_without_holding_gil(monkeypatch)
     assert i2c.read(0x41, 0x50, 1) == b"\x00"
     assert i2c.read(0x41, 0x04, 4) == bytes(range(4))
     assert calls == [("open", "/dev/i2c-1"), ("ioctl", encoders.I2C_SLAVE, 0x41),
-                     ("write", b"\x50"), ("sleep", encoders.WRITE_GAP), ("read", 1), ("sleep", encoders.READ_GAP),
-                     ("write", b"\x04"), ("sleep", encoders.WRITE_GAP), ("read", 4), ("sleep", encoders.READ_GAP)]
+                     ("write", b"\x50"), ("sleep", encoders.SLOW[0]), ("read", 1), ("sleep", encoders.SLOW[1]),
+                     ("write", b"\x04"), ("sleep", encoders.SLOW[0]), ("read", 4), ("sleep", encoders.SLOW[1])]
     monkeypatch.setattr(encoders.os, "read", lambda fd, n: b"")
     with pytest.raises(OSError):
         i2c.read(0x41, 0x60, 1)
+    fast = encoders.I2C(3, sleep=lambda s: None, fast=True)
+    assert fast.gaps == encoders.FAST and fast.slow_down() and fast.gaps == encoders.SLOW
+    assert not fast.slow_down()
 
 
 def test_auto_bus_prefers_own_bus():
     assert encoders.auto_bus(lambda p: p == "/dev/i2c-3") == 3
     assert encoders.auto_bus(lambda p: False) == 1
+
+
+def test_accel_fine_when_slow_bigger_when_fast():
+    assert encoders.accel(1) == encoders.accel(-2) == 1
+    assert encoders.accel(4) == 3
+    assert encoders.accel(50) == encoders.ACCEL_MAX
+
+
+def test_fast_bus_slows_down_after_error():
+    class Bus(FakeBus):
+        gaps = encoders.FAST
+
+        def slow_down(self):
+            was, self.gaps = self.gaps != encoders.SLOW, encoders.SLOW
+            return was
+    bus = Bus()
+    bus.fail = 1
+    p, _, _ = make_poller(bus)
+    p.poll_once()
+    assert bus.gaps == encoders.SLOW
