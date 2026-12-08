@@ -187,7 +187,7 @@ def build_encoders(args, controller):
     if not addrs or not encoders.available(bus):
         return None
     return encoders.EncoderPoller(addrs, encoders.EncoderBinding(controller, N_PADS),
-                                  bus_factory=lambda: encoders.I2C(bus))
+                                  bus_factory=lambda: encoders.I2C(bus, fast=bus == encoders.OWN_BUS))
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
