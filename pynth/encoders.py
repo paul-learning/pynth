@@ -184,10 +184,13 @@ class Unit:
 class EncoderPoller:
     """Fragt alle Einheiten nacheinander ab (Thread "encoders") und ruft on_event(unit, event)."""
 
-    def __init__(self, addresses, on_event, bus_factory=None, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, addresses, on_event, bus_factory=None, clock=time.monotonic, sleep=time.sleep,
+                 on_view=None):
         self.units = [Unit(a, i) for i, a in enumerate(addresses)]
         self.on_event = on_event
         self.leds = getattr(on_event, "leds", None)    # leds(unit) -> [(r, g, b)] * N_LEDS
+        self.on_view = on_view                         # on_view(view()): Web-UI (Encoder-Ansicht)
+        self._view: dict | None = None
         self._bus_factory = bus_factory or I2C
         self._bus = None
         self.clock, self.sleep = clock, sleep
@@ -257,6 +260,33 @@ class EncoderPoller:
     def poll_once(self):
         for u in self.units:
             self.poll_unit(u)
+        self._report()
+
+    # ----------------------------- Web-UI -----------------------------
+    def view(self) -> dict:
+        """Was die Encoder-Ansicht zeigt: Ebene der ersten Einheit (Schalter) und die Ebene global."""
+        if self._view is not None:
+            return self._view
+        return self._make_view()
+
+    def _make_view(self) -> dict:
+        u = self.units[0]
+        layer = getattr(self.on_event, "view", None)
+        v = layer(u) if layer and u.online else {"layer": "banks"}
+        return {"online": u.online, **v}
+
+    def _report(self):
+        """Ebene oder Anzeige geaendert: an die Web-UI melden (nur bei Aenderung)."""
+        if not self.units:
+            return
+        v = self._make_view()
+        if v != self._view:
+            self._view = v                             # ganz ersetzt: HTTP-Threads lesen ohne Lock
+            if self.on_view:
+                try:
+                    self.on_view(v)
+                except Exception:                   # noqa: BLE001 - Anzeige darf das Abfragen nicht stoppen
+                    log.exception("Encoder-Anzeige")
 
     # ----------------------------- Thread -----------------------------
     def _run(self):
@@ -325,6 +355,9 @@ VOICE_MODES = (("poly", "off"), ("mono", "off"), ("mono", "on"))     # (voice.mo
 ARP_STATES = ("off", "on", "hold")
 GLIDE_DEFAULT = 0.1         # Glide wieder an ohne vorherige Zeit
 GLOBAL_DIM, GLOBAL_ON = 0.06, 0.35      # Ebene global: Knopf-LED weiss, heller wenn etwas an ist
+GLOBAL_LABELS = {          # Drucken auf der Ebene global, fuer die Web-UI (deutsch, Browser uebersetzt)
+    "panic": "Panic", "transpose_reset": "auf 0",
+}
 SWITCH_GLOBAL, SWITCH_BANKS = "#ff0000", "#00ff00"   # Schalter-LED: rot = global (0), gruen = Baenke (1)
 
 
@@ -426,6 +459,26 @@ class EncoderBinding:
         v = self.c.params.values
         return [False, v["voice.mode"] == "mono", v["glide.time"] > 0, v["arp.on"] != "off",
                 v["voice.transpose"] != 0, False, False, v["looper.click"] == "on"]
+
+    def _global_press(self) -> list:
+        """Je Knopf: was Druecken tut bzw. gerade eingestellt ist (Text fuer die Web-UI) oder None."""
+        v = self.c.params.values
+        mode = "Poly" if v["voice.mode"] != "mono" else "Mono + Legato" if v["voice.legato"] == "on" else "Mono"
+        arp = {"on": "Arp an", "hold": "Arp Hold"}.get(v["arp.on"], "Arp aus")
+        out = []
+        for pid, action in GLOBAL_LAYER:
+            out.append({"voice_mode": mode, "arp": arp, "glide": "Glide an" if v["glide.time"] > 0 else "Glide aus",
+                        "click": "Click an" if v["looper.click"] == "on" else "Click aus"}.get(
+                            action, GLOBAL_LABELS.get(action)))
+        return out
+
+    def view(self, unit: Unit) -> dict:
+        """Fuer die Encoder-Ansicht der Web-UI: Ebene, und auf der Ebene global die 8 Knoepfe."""
+        if not self.is_global(unit):
+            return {"layer": "banks"}
+        return {"layer": "global",
+                "knobs": [{"id": pid, "press": press, "on": on} for (pid, _), press, on
+                          in zip(GLOBAL_LAYER, self._global_press(), self._global_on())]}
 
     def leds(self, unit: Unit) -> list:
         """Baenke: alle LEDs in der Farbe der Bank, Schalter gruen. Global: weiss (hell = an), Schalter rot."""

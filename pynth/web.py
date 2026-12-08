@@ -133,7 +133,8 @@ class App:
     """Was die HTTP-Handler brauchen. Gebaut und verdrahtet in app.py (build_web)."""
 
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
-                 wifi, system, updater, diag, allow_hosts=(), audio=None, recorder=None):
+                 wifi, system, updater, diag, allow_hosts=(), audio=None, recorder=None,
+                 encoders=None):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
@@ -142,6 +143,7 @@ class App:
         self.wifi, self.system, self.updater, self.diag = wifi, system, updater, diag
         self.audio = audio                     # AudioOut (audiodev.py) oder None (--no-audio)
         self.recorder = recorder               # Recorder (recorder.py) oder None
+        self.encoders = encoders               # EncoderPoller (encoders.py) oder None
 
     def state(self) -> dict:
         return {
@@ -154,6 +156,7 @@ class App:
             "controller": self.controller.info() if self.controller else None,
             "status": self.status(),
             "looper": self.engine.looper.info(),
+            "encoders": self.encoders.view() if self.encoders else None,
         }
 
     def status(self) -> dict:

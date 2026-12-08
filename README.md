@@ -271,6 +271,10 @@ Alle Bänke starten leer und werden selbst belegt:
   Verknüpfung an, die im Browser öffnet; dort also besser „⛶“ nehmen.)
   Solange die Live-Ansicht so maximiert ist, bleibt das Display an (Wake-Lock bzw. über http
   ein stilles Video in Schleife); in der Detail-Ansicht geht es wie gewohnt aus.
+  **„🎛 Encoder“** stellt die 8 Kacheln in eine Reihe wie an der Encoder-Einheit. Steht deren
+  Schalter auf 0, zeigt die Reihe die Ebene global (Lautstärke, Stimmen, Glide, Arp, ...) samt dem,
+  was Drücken gerade tut bzw. eingestellt ist; auf 1 wieder die Bank. **„⌨ Tastatur“** blendet die
+  Klaviatur in der Live-Ansicht ein. Beides merkt sich der Browser.
 * **Bänke benennen**: unter den Bank-Tasten in „Controller-Knobs“ (z.B. „Filter“, „FX“); der Name
   steht dann in der Bank-Anzeige und groß in der Live-Ansicht.
 * **Mod-Rad** (CC 1) steuert standardmäßig die LFO-Tiefe, umstellbar in der Web-UI.

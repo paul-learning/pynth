@@ -169,14 +169,15 @@ def build(args) -> App:
     audio_info = {"samplerate": args.samplerate, "blocksize": bs,
                   "latency_ms": round(bs / args.samplerate * 1000), "audio": "aus"}
     app = App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file, reporter)
-    app.encoders = build_encoders(args, controller, panic=engine.panic)
+    app.encoders = build_encoders(args, controller, panic=engine.panic,
+                                  on_view=lambda v: bus.publish(events.ENCODERS, v))
     app.recorder = Recorder(data / "recordings", args.samplerate,
                             publish=lambda info: bus.publish(events.RECORDER, info),
                             inputs=lambda: app.audio.open_inputs() if app.audio else 0)
     return app
 
 
-def build_encoders(args, controller, panic=None):
+def build_encoders(args, controller, panic=None, on_view=None):
     """Drehgeber-Einheiten am I2C-Bus (M5Stack 8-Encoder). None, wenn keine gewuenscht oder kein Bus."""
     from . import encoders
     from .ctrlconfig import N_PADS
@@ -187,12 +188,13 @@ def build_encoders(args, controller, panic=None):
     if not addrs or not encoders.available(bus):
         return None
     return encoders.EncoderPoller(addrs, encoders.EncoderBinding(controller, N_PADS, panic=panic),
-                                  bus_factory=lambda: encoders.I2C(bus, fast=bus == encoders.OWN_BUS))
+                                  bus_factory=lambda: encoders.I2C(bus, fast=bus == encoders.OWN_BUS),
+                                  on_view=on_view)
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
               save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT,
-              audio=None, recorder=None):
+              audio=None, recorder=None, encoders=None):
     """Web-UI samt WLAN, System und Diagnose (auch fuer tests/test_web.py)."""
     from .diag import Diag
     from .system import Busy, System
@@ -210,7 +212,7 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
     updater = Updater(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent, busy=busy)
     diag = Diag(engine, subscribers=bus.count)
     return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, updater,
-                  diag, allow_hosts=allow_hosts, audio=audio, recorder=recorder)
+                  diag, allow_hosts=allow_hosts, audio=audio, recorder=recorder, encoders=encoders)
 
 
 # ------------------------------ Laufen -------------------------------------
@@ -338,7 +340,7 @@ def run(app: App, led, log_startup):
     from .web import serve
     web = build_web(app.bus, params, app.engine, app.presets, app.midi, app.controller, app.audio_info,
                     app.data / "pin.json", save_state=app.save_all, allow_hosts=args.allow_host,
-                    audio=app.audio, recorder=app.recorder)
+                    audio=app.audio, recorder=app.recorder, encoders=app.encoders)
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()

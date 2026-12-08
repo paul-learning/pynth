@@ -4,11 +4,59 @@
 // --- Live-Ansicht ---
 let liveBankShown = null;
 const liveTiles = {};   // pid -> [{v, bar, tile}]
+// Encoder-Ansicht: die 8 Knobs in einer Reihe wie an der Encoder-Einheit. Steht deren Schalter
+// auf 0 (Ebene global), zeigt sie die Regler der Ebene global; was dort liegt, sagt der Pi (enc).
+let enc = null;    // {online, layer: 'banks'|'global', knobs: [{id, press, on}]} oder null (keine Einheit)
+const encView = () => document.body.classList.contains('enc');
+const encGlobal = () => encView() && !!enc && enc.layer === 'global';
+const encIds = v => v && v.knobs ? v.knobs.map(k => k.id).join() : '';
+function setEnc(v) {
+  const was = encGlobal(), ids = encIds(enc);
+  enc = v;
+  if (was !== encGlobal() || encGlobal() && ids !== encIds(enc)) buildLive();
+  else if (encGlobal()) refreshPress();
+}
+function refreshPress() {
+  document.querySelectorAll('#liveknobs .press').forEach(el => {
+    const k = enc.knobs[+el.dataset.k]; if (!k) return;
+    el.textContent = '⏎ ' + tr(k.press); el.classList.toggle('on', !!k.on);
+  });
+}
+function addTile(grid, pid, i, pk) {
+  const p = pid && schema[pid], t = document.createElement('div');
+  t.className = 'lk' + (p ? '' : ' empty');
+  grid.appendChild(t);
+  if (!p) { t.innerHTML = `<div class="no"><span>K${i + 1}</span></div><div class="nm">${tr('frei')}</div>`; return t; }
+  t.innerHTML = `<div class="no"><span>K${i + 1}</span>${pk || ''}</div>`
+    + `<div class="grp">${esc(tr((window.groupLabels || {})[p.group] || p.group))}</div>`
+    + `<div class="nm">${esc(tr(p.label))}</div>`
+    + (p.choices.length   // Auswahl-Regler (z.B. Wellenform): alle Optionen zeigen, gewählte markiert
+      ? `<div class="opts">${p.choices.map(c => `<span data-v="${esc(c)}">${esc(label(p, c))}</span>`).join('')}</div>`
+      : `<div class="dz"><div class="v"></div><div class="bar"><div></div></div></div>`);
+  (liveTiles[pid] = liveTiles[pid] || []).push({v: t.querySelector('.v'), bar: t.querySelector('.bar div'),
+                                                opts: t.querySelector('.opts'), tile: t});
+  liveTouch(t, p);
+  refreshLive(pid, true);
+  return t;
+}
 function buildLive() {
-  if (!ctrl) return;
-  $('#livemsg').hidden = true;
+  const grid = $('#liveknobs'), lb = $('#livebank');
+  for (const k in liveTiles) delete liveTiles[k];
+  $('#live').classList.toggle('glob', encGlobal());
+  $('#livemsg').hidden = encGlobal() || !!ctrl;
+  if (encGlobal()) {   // Schalter auf 0: Ebene global (Lautstärke, Stimmen, Glide, Arp, ...)
+    lb.textContent = tr('Global');
+    grid.innerHTML = '';
+    enc.knobs.forEach((k, i) => {
+      const t = addTile(grid, k.id, i);
+      if (k.press) t.insertAdjacentHTML('beforeend', `<div class="press" data-k="${i}"></div>`);
+    });
+    refreshPress();
+    liveBankShown = null;
+    return;
+  }
+  if (!ctrl) { grid.innerHTML = ''; return; }
   const bank = ctrl.banks[ctrl.bank];
-  const lb = $('#livebank');
   lb.textContent = `Bank ${ctrl.bank + 1}` + (bank.name ? ` · ${bank.name}` : '');
   if (liveBankShown !== null && liveBankShown !== ctrl.bank) { lb.classList.remove('flash'); void lb.offsetWidth; lb.classList.add('flash'); }
   liveBankShown = ctrl.bank;
@@ -20,29 +68,15 @@ function buildLive() {
     x.classList.toggle('on', i === ctrl.bank); x.onclick = () => post('/api/ctrl/bank', {bank: i});
     bb.appendChild(x);
   });
-  const grid = $('#liveknobs'); grid.innerHTML = '';
-  for (const k in liveTiles) delete liveTiles[k];
+  grid.innerHTML = '';
   bank.params.forEach((pid, i) => {
-    const p = pid && schema[pid], t = document.createElement('div');
-    t.className = 'lk' + (p ? '' : ' empty');
-    if (!p) { t.innerHTML = `<div class="no"><span>K${i + 1}</span></div><div class="nm">${tr('frei')}</div>`; grid.appendChild(t); return; }
-    const pk = ctrl.takeover === 'pickup'
+    const pk = pid && ctrl.takeover === 'pickup'
       ? `<span class="pk ${ctrl.picked[i] ? 'ok' : 'no2'}">${tr(ctrl.picked[i] ? '● greift' : '○ abholen')}</span>` : '';
-    t.innerHTML = `<div class="no"><span>K${i + 1}</span>${pk}</div>`
-      + `<div class="grp">${esc(tr((window.groupLabels || {})[p.group] || p.group))}</div>`
-      + `<div class="nm">${esc(tr(p.label))}</div>`
-      + (p.choices.length   // Auswahl-Regler (z.B. Wellenform): alle Optionen zeigen, gewählte markiert
-        ? `<div class="opts">${p.choices.map(c => `<span data-v="${esc(c)}">${esc(label(p, c))}</span>`).join('')}</div>`
-        : `<div class="dz"><div class="v"></div><div class="bar"><div></div></div></div>`);
-    (liveTiles[pid] = liveTiles[pid] || []).push({v: t.querySelector('.v'), bar: t.querySelector('.bar div'),
-                                                  opts: t.querySelector('.opts'), tile: t});
-    grid.appendChild(t);
-    liveTouch(t, p);
-    refreshLive(pid, true);
+    addTile(grid, pid, i, pk);
   });
 }
 hook('ctrl', buildLive);
-hook('param', id => refreshLive(id));   // nur Regler der aktiven Bank haben Kacheln
+hook('param', id => refreshLive(id));   // nur Regler mit Kachel
 const hotTimers = new WeakMap();
 function refreshLive(id, quiet) {
   const tiles = liveTiles[id], p = schema[id]; if (!tiles || !p || values[id] === undefined) return;
@@ -101,6 +135,20 @@ function setView(live) {
 $('#bankname').onchange = e => post('/api/ctrl/bankname', {bank: +e.target.dataset.bank, name: e.target.value});
 $('#bankname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('#viewbtn').onclick = () => setView(!document.body.classList.contains('live'));
+// Schalter in der Live-Ansicht, im Browser gemerkt: Encoder-Ansicht (eine Reihe) und Tastatur
+function liveToggle(btn, cls, key, text, rebuild) {
+  const set = on => {
+    document.body.classList.toggle(cls, on); $(btn).classList.toggle('on', on);
+    $(btn).textContent = tr(text);
+    try { localStorage.setItem(key, on ? '1' : ''); } catch (e) {}
+    if (rebuild) buildLive();
+  };
+  $(btn).onclick = () => set(!document.body.classList.contains(cls));
+  let on = false; try { on = !!localStorage.getItem(key); } catch (e) {}
+  set(on);
+}
+liveToggle('#encbtn', 'enc', 'pynthEnc', '🎛 Encoder', true);
+liveToggle('#kbbtn', 'kb', 'pynthKb', '⌨ Tastatur');
 // Vollbild: blendet Adress- und Navigationsleiste aus (Android, iPad, Desktop). Das iPhone kann das
 // nicht, dort die Seite über "Teilen > Zum Home-Bildschirm" ablegen, dann startet sie ohne Leisten.
 {
