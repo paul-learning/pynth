@@ -36,6 +36,9 @@ class FakeBus:
             return bytes([self.switch])
         raise AssertionError(hex(reg))
 
+    def write(self, addr, reg, data):     # LEDs: hier egal
+        pass
+
     def close(self):
         pass
 
@@ -457,3 +460,31 @@ def test_transpose_raises_pitch_by_semitones():
         spec = np.abs(np.fft.rfft(x * np.hanning(len(x))))
         return np.argmax(spec) * 44100 / len(x)
     assert peak(12) / peak(0) == pytest.approx(2.0, rel=0.03)
+
+
+def test_view_follows_switch_and_reports_only_changes(tmp_path):
+    """Encoder-Ansicht der Web-UI: Schalter 1 = Baenke, 0 = Ebene global mit Druck-Texten; nur Aenderungen melden."""
+    ps, c = ctrl(tmp_path)
+    bus, seen = FakeBus(), []
+    p = EncoderPoller((0x41,), EncoderBinding(c, 4), bus_factory=lambda: bus, clock=Clock(), on_view=seen.append)
+    p._bus = bus
+    assert p.view() == {"online": False, "layer": "banks"}          # noch nie gelesen
+    p.poll_once()
+    p.poll_once()
+    assert seen == [{"online": True, "layer": "banks"}]
+    bus.switch = 0
+    p.poll_once()
+    v = seen[-1]
+    assert v["layer"] == "global" and p.view() == v
+    assert [k["id"] for k in v["knobs"]] == [pid for pid, _ in encoders.GLOBAL_LAYER]
+    assert v["knobs"][3] == {"id": "arp.mode", "press": "Arp aus", "on": False}
+    assert v["knobs"][5]["press"] is None                           # Knopf 6: Druecken ohne Funktion
+    ps.set("arp.on", "hold")                                        # auch von woanders geaendert
+    p.poll_once()
+    assert seen[-1]["knobs"][3] == {"id": "arp.mode", "press": "Arp Hold", "on": True}
+    n = len(seen)
+    p.poll_once()
+    assert len(seen) == n
+    bus.switch = 1
+    p.poll_once()
+    assert seen[-1] == {"online": True, "layer": "banks"}

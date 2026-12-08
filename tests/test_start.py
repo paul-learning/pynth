@@ -127,6 +127,40 @@ def test_held_keyboard_note_is_released_when_window_loses_focus(running):
     assert on and off == on, notes
 
 
+def test_encoder_view_one_row_follows_switch_and_keyboard_toggle(running):
+    """Live-Ansicht: Encoder-Ansicht (8 Kacheln in einer Reihe), Schalter 0 = Ebene global, Tastatur an/aus."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    from pynth.encoders import GLOBAL_LAYER
+    _, base = running
+    errors = []
+    with sync_api.sync_playwright() as pw:
+        exe = os.environ.get("PYNTH_CHROMIUM")
+        browser = pw.chromium.launch(**({"executable_path": exe} if exe else {}))
+        page = browser.new_page(viewport={"width": 1280, "height": 800})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(base + "/")
+        page.wait_for_selector("#groups .card")
+        if not page.evaluate("document.body.classList.contains('live')"):
+            page.click("#viewbtn")
+        assert not page.is_visible("#kbwrap")
+        page.click("#kbbtn")
+        assert page.is_visible("#kbwrap")
+        page.click("#encbtn")
+        tops = page.eval_on_selector_all("#liveknobs .lk", "ts => ts.map(t => t.getBoundingClientRect().top)")
+        assert len(tops) == 8 and len(set(tops)) == 1                       # eine Reihe
+        knobs = [{"id": pid, "press": "Panic" if i == 0 else None, "on": False}
+                 for i, (pid, _) in enumerate(GLOBAL_LAYER)]
+        page.evaluate("k => setEnc({online: true, layer: 'global', knobs: k})", knobs)
+        assert page.inner_text("#livebank") in ("Global", "GLOBAL")
+        assert page.eval_on_selector_all("#liveknobs .press", "e => e.length") == 1
+        page.evaluate("setEnc({online: true, layer: 'banks'})")
+        assert page.inner_text("#livebank").lower().startswith("bank")
+        page.click("#kbbtn")
+        assert not page.is_visible("#kbwrap")
+        browser.close()
+    assert not errors, errors
+
+
 def test_server_stops_cleanly_on_sigterm(running):
     """Zuletzt: systemd beendet mit SIGTERM, pynth sichert den Zustand und endet mit 0."""
     proc, _ = running
@@ -134,3 +168,4 @@ def test_server_stops_cleanly_on_sigterm(running):
     out, _ = proc.communicate(timeout=20)
     assert proc.returncode == 0, out
     assert "Beende" in out
+
