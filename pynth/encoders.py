@@ -3,6 +3,8 @@
 Belegung (siehe README "Encoder-Einheit"):
   Drehen            Regler der Bank aendern (relativ, springt nie, fein; schnell drehen = groessere Schritte)
   Knopf 1-4 druecken Bank 1-4 waehlen (wie die Pads), sofort beim Druecken
+  Knopf 6/7/8        Looper Stop / Play / Record
+  Knopf 5 gedrueckt drehen  Looper-Takte -/+ (eine Raste = ein Takt), der Regler auf Knob 5 bleibt
   Schalter umlegen  naechste Bank (jede Richtung zaehlt)
   Mehrere Einheiten (Adresse per Register 0xFF umstellbar): die erste steuert die aktive Bank,
   jede weitere die jeweils naechste Bank (4 Einheiten = alle 32 Regler gleichzeitig).
@@ -138,7 +140,7 @@ class Unit:
         self.buttons = [False] * N_ENC
 
     def update(self, counters: list[int], buttons: bytes, switch: int) -> list[tuple]:
-        """Rohwerte -> Ereignisse ("turn", knob, counts) / ("press", knob) / ("switch", value).
+        """Rohwerte -> Ereignisse ("turn", knob, counts, gedrueckt) / ("press", knob) / ("switch", value).
         "press" kommt sofort beim Druecken: ein kurzer Tipper geht so nicht verloren, und ein
         Wackeln am Knopf beim Druecken verhindert ihn nicht."""
         ev: list[tuple] = []
@@ -151,7 +153,7 @@ class Unit:
         for k in range(N_ENC):
             d = wrap32(counters[k] - self.counters[k])
             if d and abs(d) <= MAX_JUMP:
-                ev.append(("turn", k, d))
+                ev.append(("turn", k, d, pressed[k]))
             if pressed[k] and not self.buttons[k]:
                 ev.append(("press", k))
         if switch != self.switch:
@@ -272,22 +274,38 @@ def accel(detents: float) -> float:
     return max(1.0, min(ACCEL_MAX, abs(detents) - 1))
 
 
+BARS_KNOB = 4                                     # Knopf 5 gedrueckt drehen: Looper-Takte
+PRESS_TRANSPORT = {5: "stop", 6: "play", 7: "record"}   # Knopf 6/7/8 (ctrlconfig.TRANSPORT)
+
+
 class EncoderBinding:
-    """Ereignisse der Einheiten -> Controller (Baenke). Einheit u steuert Bank (aktiv + u)."""
+    """Ereignisse der Einheiten -> Controller (Baenke, Looper). Einheit u steuert Bank (aktiv + u)."""
 
     def __init__(self, controller, n_banks: int):
         self.c = controller
         self.n_banks = n_banks
+        self._bars_rest: dict = {}                    # Einheit -> angefangene Raste (Takte)
 
     def __call__(self, unit: Unit, ev: tuple):
         kind = ev[0]
         if kind == "turn":
-            _, k, counts = ev
+            _, k, counts, held = ev
+            if k == BARS_KNOB and held:               # Takte statt Regler
+                rest = self._bars_rest.get(unit.index, 0.0) + counts / COUNTS_PER_DETENT
+                n = int(rest)
+                self._bars_rest[unit.index] = rest - n
+                for _ in range(abs(n)):
+                    self.c.transport("bar_add" if n > 0 else "bar_remove")
+                return
             bank = (self.c.bank + unit.index) % self.n_banks
             detents = counts / COUNTS_PER_DETENT
             self.c.nudge(bank, k, detents, accel=accel(detents))
         elif kind == "press":
             if ev[1] < self.n_banks:
                 self.c.set_bank(ev[1])
+            elif ev[1] in PRESS_TRANSPORT:
+                self.c.transport(PRESS_TRANSPORT[ev[1]])
+            elif ev[1] == BARS_KNOB:
+                self._bars_rest[unit.index] = 0.0
         elif kind == "switch":
             self.c.next_bank()

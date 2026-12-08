@@ -289,7 +289,10 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
   des Bereichs. Schnell gedreht werden die Schritte bis zu 6-mal größer, so geht der ganze Weg
   trotzdem in wenigen Umdrehungen. Auswahl-Regler und Stufen (Wellenform, Oktave, Takte):
   eine Raste = eine Stufe. Die Live-Ansicht zeigt die Werte mit.
-* **Knopf 1–4 drücken**: Bank 1–4 wählen (wie die Pads), gleich beim Drücken. Knopf 5–8: nichts.
+* **Knopf 1–4 drücken**: Bank 1–4 wählen (wie die Pads), gleich beim Drücken.
+* **Looper**: Knopf 6 = Stop, Knopf 7 = Play, Knopf 8 = Record. **Knopf 5 gedrückt drehen**: links
+  einen Takt weniger, rechts einen mehr (eine Raste = ein Takt); der Regler auf Knob 5 bleibt dabei,
+  wie er ist. Nur gedreht (nicht gedrückt) verstellt Knob 5 wie die anderen seinen Regler.
 * **Schalter umlegen**: nächste Bank (jede Richtung zählt).
 * **Mehrere Einheiten** (Adresse per Register `0xFF` umstellbar, bis zu 4 = 32 Drehgeber):
   `--encoders 0x41,0x42,...`. Die erste Einheit steuert die aktive Bank, jede weitere die
