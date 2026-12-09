@@ -148,9 +148,10 @@ PARAMS: list[Param] = [
     Param("looper.click", "Click", "looper", default="off", choices=("off", "on"), labels=("aus", "an"),
           preset=False),
     Param("looper.click_level", "Click Lautst.", "looper", 0, 1, 0.5, preset=False),
-    # Takt: intern (BPM-Regler) oder von einer MIDI-Clock (Drum-Machine), siehe midiclock.py
-    Param("looper.sync", "Sync", "looper", default="off", choices=("off", "midi"),
-          labels=("intern", "MIDI-Clock"), preset=False),
+    # Takt: intern (BPM-Regler), von einer MIDI-Clock (Drum-Machine, midiclock.py) oder
+    # intern und als Master an die MIDI-Ausgaenge senden (clockout.py)
+    Param("looper.sync", "Sync", "looper", default="off", choices=("off", "midi", "send"),
+          labels=("intern", "MIDI-Clock", "Master"), preset=False),
 ]
 
 # Umbenannte Parameter (alte ID -> neue ID). Gilt fuer Presets, state.json und midi_map.json.

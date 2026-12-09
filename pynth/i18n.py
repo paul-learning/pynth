@@ -227,6 +227,14 @@ EN = {
     "Weiter": "Continue",
     "intern": "internal",
     "MIDI-Clock": "MIDI clock",
+    "MIDI-Clock senden an:": "Send MIDI clock to:",
+    "Sync = Master: pynth schickt Tempo (MIDI-Clock), Start und Stop an andere Geräte":
+        "Sync = Master: pynth sends tempo (MIDI clock), start and stop to other devices",
+    "alle MIDI-Ausgänge": "all MIDI outputs",
+    "aktiv, wenn Sync auf „Master“ steht": "active when Sync is set to “Master”",
+    "sendet Clock, Start und Stop": "sending clock, start and stop",
+    "kein MIDI-Ausgang gefunden": "no MIDI output found",
+    "{name} (nicht verbunden)": "{name} (not connected)",
     "Pad {n}": "Pad {n}",
     # --- Regler (params.py) ---
     "Wellenform": "Waveform",

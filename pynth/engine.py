@@ -77,6 +77,9 @@ class Engine:
         self.metronome = fx.Metronome(samplerate)
         self.arp = Arp(samplerate, seed)
         self.clock = None                      # MidiClock (app.py): Takt von aussen bei looper.sync = "midi"
+        # Fuer den MIDI-Clock-Ausgang (clockout.py), pro Block nur als Ganzes zugewiesen:
+        # (Zeit des Blocks, Schlaege seit dem Looper-Start am Blockanfang, BPM, Starts, laeuft)
+        self.transport: tuple | None = None
         self.stats = {"load": 0.0, "voices": 0, "peak": 0.0, "blocks": 0, "underruns": 0,
                       "load_max": 0.0}
 
@@ -163,8 +166,9 @@ class Engine:
             self.looper.capture(kind, note, vel)
             self._apply(kind, note, vel, p)
         self._handle_events(p)
+        now = time.monotonic()
         if self.clock is not None and p.get("looper.sync") == "midi":
-            c = self.clock.now(time.monotonic())
+            c = self.clock.now(now)
             if c:                                       # Tempo (und Stelle im Takt) von der Clock
                 p["looper.bpm"] = self.looper.follow(*c)
         bpm = p.get("looper.bpm", 120.0)
@@ -172,6 +176,8 @@ class Engine:
         for off, kind, note, vel in arp_ev:             # Looper nimmt die Arp-Noten auf (wie live)
             self.looper.capture(kind, note, vel, at=off * bpm / 60.0 / self.sr)
         click_on = p.get("looper.click") == "on"
+        lp = self.looper
+        self.transport = (now, lp.since, bpm, lp.starts, lp.state in RUNNING)
         loop_ev, clicks = self.looper.tick(n, bpm, p.get("looper.bars", 4),
                                            p.get("looper.quantize", "off"), click_on)
         if not loop_ev and not arp_ev:

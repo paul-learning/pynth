@@ -41,8 +41,9 @@ function drawLoopSettings() {
   const n = loopBars(), txt = n === 1 ? tr('1 Takt') : tr('{n} Takte', {n});
   $('#lbarsval').textContent = txt; $('#llbarsv').textContent = txt;
   for (const el of [$('#lbar'), $('#llbar')]) el.style.setProperty('--nb', n);
-  const sync = values['looper.sync'] === 'midi';   // Tempo kommt von der Drum-Machine
-  $('#llbpm').textContent = `${Math.round(loopBpm())} BPM` + (sync ? ' · ' + tr('MIDI-Clock') : ''); $('#llbpm').classList.toggle('on', sync);
+  const sync = values['looper.sync'] === 'midi', send = values['looper.sync'] === 'send';   // Tempo von der Drum-Machine / an sie
+  $('#llbpm').textContent = `${Math.round(loopBpm())} BPM` + (sync ? ' · ' + tr('MIDI-Clock') : send ? ' · ' + tr('Master') : ''); $('#llbpm').classList.toggle('on', sync || send);
+  drawClockHint();
   const click = values['looper.click'] === 'on', q = values['looper.quantize'] || 'off';
   $('#llclick').textContent = tr(click ? 'Click an' : 'Click aus'); $('#llclick').classList.toggle('on', click);
   const arp = values['arp.on'] || 'off';
@@ -118,5 +119,22 @@ function sendRange() {
   if (!bad) post('/api/range', {id: 'looper.bpm', min: lo, max: hi});
 }
 $('#lsmin').onchange = $('#lsmax').onchange = sendRange;
+// MIDI-Clock senden (Sync = Master): Ausgang wählen
+let midiOut = null;
+function setMidiOut(d) {
+  midiOut = d; $('#lclock').hidden = !d; if (!d) return;
+  const sel = $('#lcport'), add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+  sel.innerHTML = ''; add('all', tr('alle MIDI-Ausgänge'));
+  for (const n of d.ports) add(n, n);
+  if (d.port !== 'all' && !d.ports.includes(d.port)) add(d.port, tr('{name} (nicht verbunden)', {name: d.port}));
+  sel.value = d.port; drawClockHint();
+}
+function drawClockHint() {
+  if (!midiOut) return;
+  const send = values['looper.sync'] === 'send';
+  $('#lchint').textContent = !send ? tr('aktiv, wenn Sync auf „Master“ steht')
+    : midiOut.ports.length ? tr('sendet Clock, Start und Stop') : tr('kein MIDI-Ausgang gefunden');
+}
+$('#lcport').onchange = () => post('/api/midiout', {port: $('#lcport').value}).then(setMidiOut);
 function applySchema(p) { schema[p.id] = p; showRange(); refresh(p.id); }
 hook('param', id => { if (loop && (id.startsWith('looper.') || id === 'arp.on')) { drawLoopSettings(); drawLooper(); } });

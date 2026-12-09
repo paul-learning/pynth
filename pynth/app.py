@@ -93,6 +93,7 @@ class App:
     audio: object = None             # AudioOut (audiodev.py) oder None (--no-audio)
     recorder: Recorder | None = None     # Mehrspur-Aufnahme (recorder.py)
     encoders: object = None          # EncoderPoller (encoders.py) oder None (kein I2C / --encoders off)
+    clock_out: object = None         # ClockOut (clockout.py, Pi als MIDI-Clock-Master) oder None (--no-midi)
 
     @property
     def state_file(self) -> Path:
@@ -169,6 +170,11 @@ def build(args) -> App:
     audio_info = {"samplerate": args.samplerate, "blocksize": bs,
                   "latency_ms": round(bs / args.samplerate * 1000), "audio": "aus"}
     app = App(args, data, bus, params, presets, engine, controller, midi, audio_info, loop_file, reporter)
+    if midi:
+        from .clockout import ClockOut                  # Pi als Master: Clock + Start/Stop senden
+        app.clock_out = ClockOut(params, engine, data / "midi_out.json",
+                                 publish=lambda info: bus.publish(events.MIDIOUT, info),
+                                 latency=lambda: audio_info.get("latency_ms", 0) / 1000.0)
     app.encoders = build_encoders(args, controller, panic=engine.panic,
                                   on_view=lambda v: bus.publish(events.ENCODERS, v))
     app.recorder = Recorder(data / "recordings", args.samplerate,
@@ -194,7 +200,7 @@ def build_encoders(args, controller, panic=None, on_view=None):
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
               save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT,
-              audio=None, recorder=None, encoders=None):
+              audio=None, recorder=None, encoders=None, clock_out=None):
     """Web-UI samt WLAN, System und Diagnose (auch fuer tests/test_web.py)."""
     from .diag import Diag
     from .system import Busy, System
@@ -212,7 +218,8 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
     updater = Updater(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent, busy=busy)
     diag = Diag(engine, subscribers=bus.count)
     return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, updater,
-                  diag, allow_hosts=allow_hosts, audio=audio, recorder=recorder, encoders=encoders)
+                  diag, allow_hosts=allow_hosts, audio=audio, recorder=recorder, encoders=encoders,
+                  clock_out=clock_out)
 
 
 # ------------------------------ Laufen -------------------------------------
@@ -340,7 +347,8 @@ def run(app: App, led, log_startup):
     from .web import serve
     web = build_web(app.bus, params, app.engine, app.presets, app.midi, app.controller, app.audio_info,
                     app.data / "pin.json", save_state=app.save_all, allow_hosts=args.allow_host,
-                    audio=app.audio, recorder=app.recorder, encoders=app.encoders)
+                    audio=app.audio, recorder=app.recorder, encoders=app.encoders,
+                    clock_out=app.clock_out)
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()
@@ -358,6 +366,8 @@ def run(app: App, led, log_startup):
     threading.Thread(target=report, name="looper-report", daemon=True).start()
     if app.encoders:                                   # eigener Thread, nie im Audio-Thread
         app.encoders.start()
+    if app.clock_out:
+        app.clock_out.start()
     while not stop.wait(5.0):                          # alle 5 s Zustand sichern, falls geaendert
         if params.dirty:
             params.dirty = False
@@ -373,6 +383,8 @@ def run(app: App, led, log_startup):
     if params.dirty:
         app.save_state()
     app.loop_file.save()
+    if app.clock_out:
+        app.clock_out.stop()
     if app.audio:
         app.audio.close()
     if app.midi:

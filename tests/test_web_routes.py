@@ -46,6 +46,7 @@ ROUTES = [
     ("/api/range", {"id": "looper.bpm", "min": 100, "max": 100}, 400),
     ("/api/panic", {}, 200),
     ("/api/wifi/hotspot/password", {"password": "kurz"}, 400),     # gueltige rufen sudo
+    ("/api/midiout", {"port": "TR-8S"}, 404),                    # ohne ClockOut (wie --no-midi)
     ("/api/gibtsnicht", {}, 404),
 ]
 
