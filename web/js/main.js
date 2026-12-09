@@ -7,6 +7,7 @@ async function init() {
   if (!ctrl) $('#livemsg').hidden = false;
   build(st); setPresets(st.presets, st.preset); setStatus(st.status); refreshMidi(); showRange();
   if (st.looper) setLooper(st.looper);   // nach build: braucht das Schema (max. Takte)
+  setMidiOut(st.midiout);                // MIDI-Clock senden (Sync = Master)
   setEnc(st.encoders);                   // Encoder-Schalter (Ebene global/Bänke) für die Encoder-Ansicht
   const es = new EventSource('/api/events');
   es.addEventListener('param', e => { const d = JSON.parse(e.data);
@@ -28,6 +29,7 @@ async function init() {
   es.addEventListener('update', e => showUpdate(JSON.parse(e.data)));
   es.addEventListener('recorder', e => setRec(JSON.parse(e.data)));
   es.addEventListener('encoders', e => setEnc(JSON.parse(e.data)));
+  es.addEventListener('midiout', e => setMidiOut(JSON.parse(e.data)));
   let lost = false;
   es.onerror = () => { lost = true; $('#status').textContent = tr('Verbindung weg - versuche neu ...'); };
   es.onopen = () => { if (lost) location.reload(); };   // z.B. nach Neustart/Update: alles frisch laden

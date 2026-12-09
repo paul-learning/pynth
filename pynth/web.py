@@ -44,6 +44,7 @@ POST /api/audio/monitor {"inputs": [0, 1]}                    Eingaenge 1+2 der 
 GET  /api/rec            Aufnahme: laeuft?, Sitzungen, freier Platz (recorder.py)
 POST /api/rec/start | /api/rec/stop                           Mehrspur-Aufnahme an/aus
 POST /api/rec/delete {"name": "2026-12-03_15-30-00"}          Sitzung loeschen (Platz frei machen)
+POST /api/midiout {"port": "all"}                             MIDI-Clock senden an: alle Ausgaenge oder einen (clockout.py)
 GET  /rec/<sitzung>.zip, /rec/<sitzung>/<datei>.wav            Download (ZIP ohne Kompression)
 
 Schutz gegen fremde Webseiten (die Web-UI hat keine Anmeldung):
@@ -134,7 +135,7 @@ class App:
 
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
                  wifi, system, updater, diag, allow_hosts=(), audio=None, recorder=None,
-                 encoders=None):
+                 encoders=None, clock_out=None):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
@@ -144,6 +145,7 @@ class App:
         self.audio = audio                     # AudioOut (audiodev.py) oder None (--no-audio)
         self.recorder = recorder               # Recorder (recorder.py) oder None
         self.encoders = encoders               # EncoderPoller (encoders.py) oder None
+        self.clock_out = clock_out             # ClockOut (clockout.py) oder None (--no-midi)
 
     def state(self) -> dict:
         return {
@@ -157,6 +159,7 @@ class App:
             "status": self.status(),
             "looper": self.engine.looper.info(),
             "encoders": self.encoders.view() if self.encoders else None,
+            "midiout": self.clock_out.info() if self.clock_out else None,
         }
 
     def status(self) -> dict:
@@ -417,6 +420,7 @@ POST = {
     "/api/rec/start": lambda a, d: _need(a.recorder).start(),
     "/api/rec/stop": lambda a, d: _need(a.recorder).stop(),
     "/api/rec/delete": lambda a, d: _need(a.recorder).delete(str(d.get("name") or "")),
+    "/api/midiout": lambda a, d: _need(a.clock_out).select(str(d.get("port") or "all")),
 }
 
 

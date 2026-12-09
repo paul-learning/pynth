@@ -88,6 +88,8 @@
     BPM-Regler von <input type="number" id="lsmin" min="30" max="300" step="1">
     bis <input type="number" id="lsmax" min="30" max="300" step="1">
     <span class="legend" style="margin:0">(30–300, Doppelklick = 120)</span></div>
+  <div class="slots" id="lclock" hidden title="Sync = Master: pynth schickt Tempo (MIDI-Clock), Start und Stop an andere Geräte">
+    MIDI-Clock senden an: <select id="lcport"></select> <span class="legend" id="lchint" style="margin:0"></span></div>
   <details>
     <summary class="legend" style="cursor:pointer">Tasten am Controller anlernen</summary>
     <p class="legend">Feld anklicken, dann die Taste am Controller drücken. Rechtsklick löscht.

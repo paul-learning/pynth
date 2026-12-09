@@ -100,6 +100,10 @@ class Looper:
         self._align = False                     # Play gerade von vorn gestartet (follow darf springen)
         self._ext = None                        # Schlaege der externen Clock am Blockanfang (None = keine)
         self._followed = False                  # follow() in diesem Block aufgerufen
+        # Fuer den MIDI-Clock-Ausgang (clockout.py): jeder Start von vorn zaehlt `starts` hoch,
+        # `since` = Schlaege seit diesem Start (laeuft ueber das Schleifenende weiter)
+        self.starts = 0
+        self.since = 0.0
 
     @property
     def length(self) -> float:
@@ -142,6 +146,11 @@ class Looper:
         der Audio-Thread nimmt kein Lock und sendet nichts (#65)."""
         self.state = state
         self.report = (self.report[0] + 1, self.info())
+
+    def _restart(self):
+        """Die Schleife startet von vorn (Play, erster Ton nach Record, Vorzaehler)."""
+        self.starts += 1
+        self.since = self.pos
 
     def _idle(self):
         self.pos = 0.0
@@ -204,6 +213,7 @@ class Looper:
                 self._idx = 0
                 self._skip.clear()
                 self._align = True
+                self._restart()
                 self._set("playing")
                 return s == "playing"               # Neustart von vorn: alte Noten aus
         elif cmd == "clear":
@@ -271,6 +281,7 @@ class Looper:
         phase = 0.0 if self._ext is None else (self._ext + at) % B
         if phase >= B - COUNT_IN_EARLY:
             self.pos = phase - B - at
+            self._restart()
             self._set("countin")
             return
         self.events, self.pending, self._early = [], [], []
@@ -279,6 +290,7 @@ class Looper:
         self._skip.clear()
         self._idx = len(self._play)                 # Aufnahme: nichts abspielen
         self.pos = phase - at                       # der Ton liegt bei phase (ohne Clock: 0)
+        self._restart()
         self._set("recording")
 
     def capture(self, kind: str, note: int, val, at: float = 0.0):
@@ -359,6 +371,13 @@ class Looper:
           Ereignisse [(sample, kind, note, vel)]: Schleifen-Noten, sample = Versatz im Block
           Clicks [(sample, betont)]: Metronom-Schlaege (immer im Vorzaehler, sonst wenn click)
         """
+        run = self.state in RUNNING
+        res = self._tick(n, bpm, bars, quantize, click)
+        if run:
+            self.since += n * self.bpm / 60.0 / self.sr
+        return res
+
+    def _tick(self, n, bpm, bars, quantize, click):
         self.bpm = max(1.0, float(bpm))
         self._align = False
         if self._followed and self._ext is not None:    # Clock-Stelle fuer den naechsten Block
