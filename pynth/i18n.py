@@ -235,6 +235,8 @@ EN = {
     "sendet Clock, Start und Stop": "sending clock, start and stop",
     "kein MIDI-Ausgang gefunden": "no MIDI output found",
     "{name} (nicht verbunden)": "{name} (not connected)",
+    "{name} (Netzwerk)": "{name} (network)",
+    "Netzwerk-MIDI: als „{name}“ erreichbar": "Network MIDI: reachable as “{name}”",
     "Pad {n}": "Pad {n}",
     # --- Regler (params.py) ---
     "Wellenform": "Waveform",

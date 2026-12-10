@@ -153,7 +153,9 @@ function refreshMidi() {
       : tr('MIDI-Learn: klicken, dann Knob drehen (Bank-Knob = aktive Bank, anderer Regler = alle Bänke)');
   }
   if (midi.log) $('#midilog').textContent = midi.log.join('\n');
-  $('#midiinfo').textContent = 'MIDI: ' + (midi.ports && midi.ports.length ? midi.ports.join(', ') : tr('kein Gerät'))
+  const lab = midi.labels || {};
+  $('#midiinfo').textContent = 'MIDI: ' + (midi.ports && midi.ports.length ? midi.ports.map(n => tr(lab[n] ?? n)).join(', ') : tr('kein Gerät'))
+    + (midi.net && midi.net.on ? '  |  ' + tr('Netzwerk-MIDI: als „{name}“ erreichbar', {name: midi.net.name}) : '')
     + (midi.learn ? '  |  ' + tr('Learn aktiv fuer "{name}" - Knopf bewegen ...', {name: tr(schema[midi.learn].label)}) : '')
     + (midi.last ? '  |  ' + tr('zuletzt: {msg}', {msg: tr(midi.last)}) : '');
 }
