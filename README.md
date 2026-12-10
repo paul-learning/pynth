@@ -230,7 +230,8 @@ Das macht der Dienst [rtpmidid](https://github.com/davidmoreno/rtpmidid), einmal
 sudo bash /home/pynth/pynth/deploy/install-netmidi.sh
 ```
 
-Das Skript installiert rtpmidid (aus apt, sonst das `.deb` von GitHub), legt
+Das Skript installiert rtpmidid (aus apt, sonst das passende `.deb` des neuesten GitHub-Release,
+z.B. `rtpmidid-debian-trixie-arm64-…`; für 32-Bit-Pi-OS (armhf) gibt es dort keins), legt
 `deploy/rtpmidid.ini` als `/etc/rtpmidid/default.ini` ab und startet den Dienst. Der Pi meldet
 sich dann im Netz unter seinem Hostnamen an (meist **pynth**, UDP 5004/5005). Die MIDI-Zeile der
 Web-UI zeigt „Netzwerk-MIDI: als „pynth“ erreichbar“. pynth muss dafür nicht neu starten.
@@ -493,6 +494,7 @@ steht dabei, was man per SSH noch ausführen muss. Die PIN ist nur als Hash in `
 2. Nach dem Neustart muss der neue Stand „spielbereit“ melden (wie die Status-LED, an systemd per
    `Type=notify`). Stürzt er zweimal ab oder hängt länger als 180 s, setzt
    `/usr/local/lib/pynth/update_guard.py` (aus `deploy/install-netmidi.sh Netzwerk-MIDI: rtpmidid installieren, deploy/rtpmidid.ini als Einstellung
+                  (rtpmidid_asset.py wählt das passende Paket)
 deploy/update_guard.py`, läuft vor jedem Start,
    liegt außerhalb des Repos) das Repo auf den alten Commit zurück. Die UI meldet das beim nächsten
    Öffnen von System → Update. Dafür braucht es keine weiteren sudo-Rechte.

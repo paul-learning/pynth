@@ -36,20 +36,12 @@ else
     trap 'rm -rf "$TMP"' EXIT
     echo "nicht in apt, hole das .deb von GitHub ($ARCH, ${VERSION_CODENAME:-?})"
     curl -fsSL https://api.github.com/repos/davidmoreno/rtpmidid/releases/latest -o "$TMP/release.json"
-    # Pakete rtpmidid (+ librtpmidid0, falls getrennt) fuer diese Architektur, passende
-    # Debian-Version bevorzugt
-    URLS=$(python3 - "$TMP/release.json" "$ARCH" "${VERSION_CODENAME:-}" <<'PY'
-import json, sys
-rel, arch, codename = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
-debs = [a for a in rel.get("assets", []) if a["name"].endswith(f"_{arch}.deb")
-        and a["name"].split("_")[0] in ("rtpmidid", "librtpmidid0")]
-pick = {}
-for a in sorted(debs, key=lambda a: not (codename and codename in a["name"])):
-    pick.setdefault(a["name"].split("_")[0], a)       # ein Paket je Name
-print("\n".join(a["browser_download_url"] for a in pick.values()))
-PY
-)
-    [ -n "$URLS" ] || { echo "Kein rtpmidid-Paket fuer $ARCH gefunden, Abbruch."; exit 1; }
+    URLS=$(python3 "$DIR/rtpmidid_asset.py" "$TMP/release.json" "$ARCH" "${VERSION_CODENAME:-}")
+    if [ -z "$URLS" ]; then
+        echo "Kein rtpmidid-Paket fuer $ARCH gefunden, Abbruch."
+        echo "Pakete: https://github.com/davidmoreno/rtpmidid/releases (z.B. 32-Bit-Pi-OS: armhf fehlt dort)"
+        exit 1
+    fi
     for u in $URLS; do
         echo "   $(basename "$u")"
         curl -fsSL "$u" -o "$TMP/$(basename "$u")"
