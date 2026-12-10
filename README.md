@@ -212,13 +212,56 @@ und die echte Ausgabe-Latenz (Block + ALSA-Puffer) live an.
 ## MIDI
 
 * Alle Eingänge außer "Midi Through" werden automatisch geöffnet, auch später
-  eingesteckte (Scan alle 3 s). BLE-MIDI vom ESP32 erscheint nach dem Pairing ebenso.
+  eingesteckte (Scan alle 3 s). BLE-MIDI vom ESP32 erscheint nach dem Pairing ebenso,
+  Netzwerk-MIDI nach dem Verbinden (siehe unten).
 * **MIDI-Learn**: in der Web-UI auf **L** neben dem Regler klicken, dann Knopf am
   Controller drehen. Rechtsklick auf die Nummer löscht die Zuordnung.
   Gespeichert in `midi_map.json` als `{"<kanal>:<cc>": "<param-id>"}`.
 * Fest: Noten, Pitchbend, CC 64 Sustain, CC 123 All Notes Off.
 * **Pitchbend**: Bereich in der Web-UI unter Oszillator 2 ("Pitchbend", 0–12 Halbtöne,
   Standard ±2). Der Bend gleitet pro Sample, auch bei großen Blöcken ohne Stufen.
+
+### Netzwerk-MIDI (RTP-MIDI, WLAN/LAN)
+
+pynth empfängt und sendet MIDI auch übers Netzwerk, mit RTP-MIDI (Apples „Network MIDI“).
+Das macht der Dienst [rtpmidid](https://github.com/davidmoreno/rtpmidid), einmal einrichten:
+
+```bash
+sudo bash /home/pynth/pynth/deploy/install-netmidi.sh
+```
+
+Das Skript installiert rtpmidid (aus apt, sonst das `.deb` von GitHub), legt
+`deploy/rtpmidid.ini` als `/etc/rtpmidid/default.ini` ab und startet den Dienst. Der Pi meldet
+sich dann im Netz unter seinem Hostnamen an (meist **pynth**, UDP 5004/5005). Die MIDI-Zeile der
+Web-UI zeigt „Netzwerk-MIDI: als „pynth“ erreichbar“. pynth muss dafür nicht neu starten.
+
+**Verbinden** (die Gegenstelle baut die Verbindung auf):
+* **Mac**: Audio-MIDI-Setup → Fenster → MIDI-Studio einblenden → Netzwerk (Globus). Links eine
+  Sitzung anlegen und aktivieren, rechts unter „Verzeichnis“ **pynth** wählen, „Verbinden“.
+  Im DAW heißt der Port wie die Sitzung (z.B. „Session 1“).
+* **Windows**: [rtpMIDI](https://www.tobias-erichsen.de/software/rtpmidi.html) installieren,
+  genauso: Sitzung anlegen, **pynth** wählen, „Connect“.
+* **iPad/iPhone, Android**: Apps mit RTP-MIDI (z.B. „MIDI Network“, TouchDAW) verbinden sich ebenso.
+
+Danach ist die Gegenstelle für pynth ein normaler MIDI-Port, Anzeige „MacBook (Netzwerk)“:
+* **Empfangen**: Noten, CC, Pitchbend, Program Change, MIDI-Learn, Knob-Bänke und MIDI-Clock
+  (Looper → Sync: MIDI-Clock), wie bei einem USB-Keyboard.
+* **Senden**: mit Looper → Sync: **Master** geht MIDI-Clock mit Start/Stop an die Gegenstelle
+  („MIDI-Clock senden an“: alle Ausgänge oder nur sie). Noten schickt pynth (noch) nicht weiter.
+* Trennt die Gegenstelle, verschwindet der Port nach spätestens 3 s, beim nächsten Verbinden ist
+  er wieder da (die Clock-Auswahl bleibt gemerkt).
+
+**Feste Gegenstelle**, die sich nicht selbst verbinden kann (z.B. Hardware mit RTP-MIDI): in
+`/etc/rtpmidid/default.ini` einen `[connect_to]`-Abschnitt einkommentieren (Beispiel steht drin),
+`sudo systemctl restart rtpmidid`. pynth öffnet den Port und baut damit die Verbindung auf.
+
+Hinweise: Über WLAN schwankt die Laufzeit um einige Millisekunden (Clock-Sync wird etwas
+unruhiger, pynth glättet das Tempo über zwei Schläge), ein LAN-Kabel ist genauer. Auch im
+Hotspot des Pi möglich. rtpmidid kennt noch kein „Journal“: ein verlorenes UDP-Paket (selten im
+LAN) kann ein Note-Off verschlucken, dann hilft Panic. Bewusst aus: pynth verbindet sich nicht von
+selbst mit allem, was im Netz RTP-MIDI anbietet, und gibt die USB-Geräte des Pi nicht frei.
+Abschalten: `sudo bash /home/pynth/pynth/deploy/install-netmidi.sh --uninstall`. Fehlersuche:
+`journalctl -u rtpmidid -e`, `aconnect -l` (Gegenstellen stehen unter Client „rtpmidid“).
 
 ### Knob-Bänke (z.B. Samson Graphite M25: 8 Knobs, 4 Pads)
 
@@ -449,7 +492,8 @@ steht dabei, was man per SSH noch ausführen muss. Die PIN ist nur als Hash in `
    sofort zurück auf den alten Commit, Pynth läuft ohne Neustart weiter, der Fehler steht in der UI.
 2. Nach dem Neustart muss der neue Stand „spielbereit“ melden (wie die Status-LED, an systemd per
    `Type=notify`). Stürzt er zweimal ab oder hängt länger als 180 s, setzt
-   `/usr/local/lib/pynth/update_guard.py` (aus `deploy/update_guard.py`, läuft vor jedem Start,
+   `/usr/local/lib/pynth/update_guard.py` (aus `deploy/install-netmidi.sh Netzwerk-MIDI: rtpmidid installieren, deploy/rtpmidid.ini als Einstellung
+deploy/update_guard.py`, läuft vor jedem Start,
    liegt außerhalb des Repos) das Repo auf den alten Commit zurück. Die UI meldet das beim nächsten
    Öffnen von System → Update. Dafür braucht es keine weiteren sudo-Rechte.
 
@@ -523,7 +567,7 @@ Die Schleife ist immer eine feste Anzahl **Takte** (4/4) lang, im Tempo **BPM**.
   Kommt er bis eine Sechzehntel vor der nächsten Eins, zählt er als „auf der Eins“ und die
   Aufnahme startet dort. Kommt keine Clock mehr, läuft er mit dem BPM-Regler weiter.
 * **Pi als Master** (Sync: Master): pynth schickt selbst MIDI-Clock im Tempo des BPM-Reglers an
-  die MIDI-Ausgänge (alle oder einen, „MIDI-Clock senden an“ in der Looper-Karte, gemerkt in
+  die MIDI-Ausgänge, auch übers Netzwerk (alle oder einen, „MIDI-Clock senden an“ in der Looper-Karte, gemerkt in
   `midi_out.json`). Looper Play bzw. der erste Ton nach Record = Start, Stop = Stop; die Clock
   läuft auch bei gestopptem Looper weiter. Die Ticks hängen am Looper (inkl. Latenz der
   Soundkarte), damit Drum-Machine und Schleife auf derselben Eins bleiben. Noten werden (noch)
@@ -583,6 +627,7 @@ pynth/engine.py   Ablauf pro Block: Events, LFO, Noise, Filter, Limiter
 pynth/voices.py   Stimmen: Zuteilung, Hüllkurve, Analog-Drift, C-Kern-Aufruf
 pynth/fx.py       Wärme, Lautstärke, Delay, Hall, Metronom
 pynth/midi.py     MIDI-Eingang, Hotplug, MIDI-Monitor: Nachricht -> Controller / Direkt-Belegung
+pynth/midiports.py MIDI-Portnamen: welche pynth öffnet, Anzeige, Netzwerk-MIDI (rtpmidid)
 pynth/midimap.py  Direkt-Belegung CC -> Regler (midi_map.json) und deren Learn („L“)
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten, Controller-Learn
 pynth/ctrlconfig.py controller.json: Aufbau, Standardwerte, Laden

@@ -9,8 +9,8 @@ Viertel im Tempo des BPM-Reglers an die MIDI-Ausgaenge, dazu Start und Stop mit 
   n/24 spielt, und zieht die Ticks sanft dorthin (Soundkarten-Takt und Systemuhr laufen
   minimal auseinander). Die Latenz der Soundkarte kommt dazu, damit Clock und Ton zusammen
   ankommen. Tick 0 nach dem Start liegt auf der Eins.
-- Ausgang: alle MIDI-Ausgaenge oder einer (Web-UI, gemerkt in midi_out.json). Neue Geraete
-  werden alle paar Sekunden erkannt.
+- Ausgang: alle MIDI-Ausgaenge oder einer (Web-UI, gemerkt in midi_out.json), auch Netzwerk-MIDI
+  (rtpmidid, midiports.py). Neue Geraete werden alle paar Sekunden erkannt.
 
 Threads: `clock-out` (Ticks, schlaeft bis zum naechsten) und `clock-out-scan` (Ports suchen,
 nur waehrend Sync = Master). Beide normale Threads; `_lock` schuetzt die offenen Ports.
@@ -21,13 +21,13 @@ import logging
 import threading
 import time
 
+from . import midiports
 from .storage import load_json, save_json
 
 log = logging.getLogger("pynth.clockout")
 
 TICKS = 24              # Clock-Ticks pro Viertel (MIDI-Standard)
 ALL = "all"             # Auswahl: an alle Ausgaenge
-IGNORE_PORTS = ("Midi Through", "RtMidi")     # wie midi.py: nicht an uns selbst senden
 GAIN = 0.1              # Anteil des Phasenfehlers, der pro Tick ausgeglichen wird
 MAX_FIX = 0.2           # hoechstens so viel eines Tick-Abstands pro Tick verschieben
 MAX_LATE = 4            # so viele verpasste Ticks werden nachgeholt, sonst neu einsetzen
@@ -63,7 +63,7 @@ class ClockOut:
         """Kopie fuer die Web-UI."""
         with self._lock:
             ports = sorted(self.ports)
-        return {"port": self.choice, "ports": ports, "on": self.on}
+        return {"port": self.choice, "ports": ports, "labels": midiports.labels(ports), "on": self.on}
 
     def select(self, port: str) -> dict:
         """Ausgang waehlen ("all" = alle). Gemerkt in midi_out.json."""
@@ -150,8 +150,7 @@ class ClockOut:
         names: set[str] = set()
         if self.on:
             try:
-                names = {n for n in mido.get_output_names()
-                         if not any(n.startswith(i) for i in IGNORE_PORTS)}
+                names = {n for n in mido.get_output_names() if midiports.usable(n)}
             except Exception as e:
                 log.warning("MIDI-Ausgaenge: Suche fehlgeschlagen: %s", e)
                 return

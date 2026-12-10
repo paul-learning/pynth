@@ -1,10 +1,11 @@
-"""MIDI-Eingang (USB, BLE, alles was ALSA/rtmidi sieht): Nachricht -> Aufruf, sonst nichts.
+"""MIDI-Eingang (USB, BLE, Netzwerk, alles was ALSA/rtmidi sieht): Nachricht -> Aufruf, sonst nichts.
 
 - Neue Geraete werden alle paar Sekunden automatisch erkannt (Hotplug).
 - Reihenfolge je CC: Controller (Knob-Baenke, Pads, Mod-Rad, controller.py), dann die
   Direkt-Belegung samt Learn (midimap.py), dann fest CC 64 = Sustain, CC 123 = All Notes Off.
 - MIDI-Clock, Start/Stop/Continue gehen an on_clock (midiclock.py, Looper-Sync).
 - MIDI-Monitor (rohe Nachrichten) und "zuletzt"-Anzeige fuer die Web-UI.
+- Netzwerk-MIDI (rtpmidid) sind normale ALSA-Ports, welche pynth oeffnet: midiports.py.
 """
 from __future__ import annotations
 
@@ -13,13 +14,12 @@ import threading
 import time
 from collections import deque
 
-from . import events
+from . import events, midiports
 from .ctrlconfig import TRANSPORT, TRANSPORT_LABELS
 from .i18n import Msg
 
 log = logging.getLogger("pynth.midi")
 
-IGNORE_PORTS = ("Midi Through", "RtMidi")
 SKIP_TYPES = ("active_sensing",)
 CLOCK_TYPES = ("clock", "start", "stop", "continue", "songpos")   # -> on_clock (midiclock.py)
 CONTINUOUS = ("control_change", "pitchwheel", "aftertouch", "polytouch")   # im Monitor gedrosselt
@@ -36,6 +36,7 @@ class MidiManager:
         self.controller = controller
         self.on_clock = None                         # (Art, Port, Song Position) -> Meldung oder None
         self.ports: dict[str, object] = {}
+        self.net: dict = {"on": False, "name": ""}  # Netzwerk-MIDI (rtpmidid), midiports.net_status
         self.last_message = ""
         self._last_shown = 0.0
         self._hold_until = 0.0
@@ -49,7 +50,8 @@ class MidiManager:
     def info(self) -> dict:
         """Kopie: wird spaeter in einem HTTP-Thread zu JSON, waehrend MIDI weiter aendert."""
         with self._lock:
-            return {"ports": list(self.ports), **self.map.info(), "last": self.last_message,
+            return {"ports": list(self.ports), "labels": midiports.labels(self.ports),
+                    "net": dict(self.net), **self.map.info(), "last": self.last_message,
                     "log": list(self.log)}
 
     def _raw(self, msg, port: str):
@@ -157,7 +159,8 @@ class MidiManager:
         except Exception as e:
             log.warning("MIDI-Scan fehlgeschlagen: %s", e)
             return
-        wanted = {n for n in names if not any(n.startswith(i) for i in IGNORE_PORTS)}
+        wanted = {n for n in names if midiports.usable(n)}
+        net = midiports.net_status()
         # Neue dict-Fassung statt in-place aendern: info() liest self.ports aus anderen Threads.
         # Ohne Lock, weil close() auf den Callback-Thread des Ports warten kann (der das Lock will).
         ports = dict(self.ports)
@@ -175,8 +178,8 @@ class MidiManager:
                 log.info("MIDI verbunden: %s", name)
             except Exception as e:
                 log.warning("Kann %s nicht oeffnen: %s", name, e)
-        if ports.keys() != self.ports.keys():
-            self.ports = ports
+        if ports.keys() != self.ports.keys() or net != self.net:
+            self.ports, self.net = ports, net
             self.announce()
 
     def start(self, interval: float = 3.0):

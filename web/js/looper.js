@@ -125,7 +125,7 @@ function setMidiOut(d) {
   midiOut = d; $('#lclock').hidden = !d; if (!d) return;
   const sel = $('#lcport'), add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
   sel.innerHTML = ''; add('all', tr('alle MIDI-Ausgänge'));
-  for (const n of d.ports) add(n, n);
+  for (const n of d.ports) add(n, tr((d.labels || {})[n] ?? n));
   if (d.port !== 'all' && !d.ports.includes(d.port)) add(d.port, tr('{name} (nicht verbunden)', {name: d.port}));
   sel.value = d.port; drawClockHint();
 }
