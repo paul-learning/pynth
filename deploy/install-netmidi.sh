@@ -30,6 +30,7 @@ elif apt-cache show rtpmidid >/dev/null 2>&1; then
     apt-get install -y rtpmidid >/dev/null
 else
     ARCH=$(dpkg --print-architecture)
+    # shellcheck source=/dev/null
     . /etc/os-release
     TMP=$(mktemp -d)
     trap 'rm -rf "$TMP"' EXIT
