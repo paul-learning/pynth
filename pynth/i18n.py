@@ -237,6 +237,8 @@ EN = {
     "{name} (nicht verbunden)": "{name} (not connected)",
     "{name} (Netzwerk)": "{name} (network)",
     "Netzwerk-MIDI: als „{name}“ erreichbar": "Network MIDI: reachable as “{name}”",
+    "Netzwerk-MIDI: aus": "Network MIDI: off",
+    "Netzwerk-MIDI": "Network MIDI",
     "Pad {n}": "Pad {n}",
     # --- Regler (params.py) ---
     "Wellenform": "Waveform",

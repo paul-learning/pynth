@@ -136,7 +136,9 @@ class ClockOut:
         if not kinds:
             return
         with self._lock:
-            targets = [p for n, p in self.ports.items() if self.choice in (ALL, n)]
+            net = midiports.net_allowed(self.params.values)
+            targets = [p for n, p in self.ports.items() if self.choice in (ALL, n)
+                       and (net or not midiports.is_network(n))]
             for k in kinds:
                 m = self._msgs.get(k)
                 for p in targets:
@@ -150,7 +152,8 @@ class ClockOut:
         names: set[str] = set()
         if self.on:
             try:
-                names = {n for n in mido.get_output_names() if midiports.usable(n)}
+                net = midiports.net_allowed(self.params.values)
+                names = {n for n in mido.get_output_names() if midiports.usable(n, net)}
             except Exception as e:
                 log.warning("MIDI-Ausgaenge: Suche fehlgeschlagen: %s", e)
                 return

@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import events
+from . import events, midiports
 from .audiodev import SAFE, AudioOut
 from .datadir import default_dir, prepare
 from .engine import Engine
@@ -165,6 +165,7 @@ def build(args) -> App:
         from .midiclock import MidiClock
         engine.clock = MidiClock(params, engine.looper_cmd)    # Looper-Takt von der Drum-Machine
         midi.on_clock = engine.clock.message
+        midi.net_allowed = lambda: midiports.net_allowed(params.values)   # Schalter Netzwerk-MIDI
 
     bs = args.blocksize or SAFE[0]                      # bis der Stream laeuft (audiodev.buffer_for)
     audio_info = {"samplerate": args.samplerate, "blocksize": bs,

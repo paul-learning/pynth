@@ -152,6 +152,10 @@ PARAMS: list[Param] = [
     # intern und als Master an die MIDI-Ausgaenge senden (clockout.py)
     Param("looper.sync", "Sync", "looper", default="off", choices=("off", "midi", "send"),
           labels=("intern", "MIDI-Clock", "Master"), preset=False),
+    # Netzwerk-MIDI (rtpmidid, midiports.py): aus = pynth hoert nicht auf Netzwerk-Ports und sendet
+    # keine Clock dorthin (andere im WLAN koennen dann nichts spielen)
+    Param("looper.netmidi", "Netzwerk-MIDI", "looper", default="on", choices=("off", "on"),
+          labels=("aus", "an"), preset=False),
 ]
 
 # Umbenannte Parameter (alte ID -> neue ID). Gilt fuer Presets, state.json und midi_map.json.

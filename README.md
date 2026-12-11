@@ -249,6 +249,11 @@ Danach ist die Gegenstelle für pynth ein normaler MIDI-Port, Anzeige „MacBook
   (Looper → Sync: MIDI-Clock), wie bei einem USB-Keyboard.
 * **Senden**: mit Looper → Sync: **Master** geht MIDI-Clock mit Start/Stop an die Gegenstelle
   („MIDI-Clock senden an“: alle Ausgänge oder nur sie). Noten schickt pynth (noch) nicht weiter.
+* **An/Aus**: Looper → „Netzwerk-MIDI“ (direkt unter Sync, Standard an, gemerkt in `state.json`,
+  per „L“ auf einen Knopf legbar). Aus = pynth hört nicht mehr auf Netzwerk-Ports und schickt
+  keine Clock dorthin (sofort, die Ports schließen sich beim nächsten Scan), andere im WLAN können
+  dann nichts spielen. USB-MIDI bleibt unberührt, rtpmidid läuft weiter (komplett abschalten:
+  `--uninstall`, siehe unten).
 * Trennt die Gegenstelle, verschwindet der Port nach spätestens 3 s, beim nächsten Verbinden ist
   er wieder da (die Clock-Auswahl bleibt gemerkt).
 

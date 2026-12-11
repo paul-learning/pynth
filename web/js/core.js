@@ -155,7 +155,8 @@ function refreshMidi() {
   if (midi.log) $('#midilog').textContent = midi.log.join('\n');
   const lab = midi.labels || {};
   $('#midiinfo').textContent = 'MIDI: ' + (midi.ports && midi.ports.length ? midi.ports.map(n => tr(lab[n] ?? n)).join(', ') : tr('kein Gerät'))
-    + (midi.net && midi.net.on ? '  |  ' + tr('Netzwerk-MIDI: als „{name}“ erreichbar', {name: midi.net.name}) : '')
+    + (midi.net && midi.net.on ? '  |  ' + (midi.net.allowed === false ? tr('Netzwerk-MIDI: aus')
+        : tr('Netzwerk-MIDI: als „{name}“ erreichbar', {name: midi.net.name})) : '')
     + (midi.learn ? '  |  ' + tr('Learn aktiv fuer "{name}" - Knopf bewegen ...', {name: tr(schema[midi.learn].label)}) : '')
     + (midi.last ? '  |  ' + tr('zuletzt: {msg}', {msg: tr(midi.last)}) : '');
 }
