@@ -35,46 +35,33 @@ def lfo_wave(wave: str, t: np.ndarray) -> np.ndarray:
     return np.zeros_like(t)
 
 
-class FeedbackLine:
-    """Ringpuffer fuer v[n] = x[n] + g * v[n-d].
+HALL_DAMP = 0.3          # Hoehendaempfung im Nachhall pro Runde (0 hell .. 1 dunkel)
+HALL_AP = 0.5            # Rueckkopplung der Allpaesse (Dichte)
+HALL_GAIN = 0.074        # Eingangspegel: Hall etwa so laut wie der alte Schroeder-Hall
+TAPE_GLIDE_S = 0.15      # Delay-Zeit gleitet mit dieser Zeitkonstante zum Ziel
+TAPE_MAX_STEP = 0.5      # hoechstens 0,5 Samples pro Sample: Tonhoehe zieht um max. eine Oktave
+TAPE_LP_HZ = 4500.0      # jede Wiederholung dunkler ...
+TAPE_HP_HZ = 90.0        # ... und unten schlanker (Bass schaukelt sich nicht auf)
 
-    Wird blockweise in Stuecken der Laenge <= d verarbeitet, dadurch ist alles
-    vektorisiert. Liefert (v, v verzoegert um d). Basis fuer Delay, Comb, Allpass.
-    """
 
-    def __init__(self, size: int):
-        self.buf = np.zeros(size)
-        self.w = 0
-        self._w = ctypes.c_int(0)
-        self._w_addr = ctypes.addressof(self._w)
-        self._buf_addr = fast.ptr(self.buf)
-
-    def process(self, x: np.ndarray, d: int, g: float):
-        size = len(self.buf)
-        d = max(1, min(int(d), size - 1))
-        n = len(x)
-        v = np.empty(n)
-        vd = np.empty(n)
-        x = np.ascontiguousarray(x, dtype=np.float64)
-        self._w.value = self.w
-        fast.lib.feedback_line(n, fast.ptr(x), fast.ptr(v), fast.ptr(vd), self._buf_addr,
-                               size, self._w_addr, d, float(g))
-        self.w = self._w.value
-        return v, vd
+def _one_pole(hz: float, sr: int) -> float:
+    return 1.0 - math.exp(-2.0 * math.pi * hz / sr)
 
 
 class Reverb:
-    """Kleiner Schroeder-Hall: 4 parallele Combs + 2 Allpaesse, Mono."""
+    """Hall nach Freeverb-Art, Mono: 8 Kammfilter mit Hoehendaempfung in der Rueckkopplung
+    (der Nachhall wird mit jeder Runde dunkler, wie in einem echten Raum) und 4 Allpaesse
+    fuer Dichte. Die Schleife pro Sample laeuft ganz im C-Kern (reverb)."""
 
-    COMBS = (1116, 1188, 1277, 1356)
-    ALLPASSES = (556, 441)
+    COMBS = (1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
+    ALLPASSES = (556, 441, 341, 225)
 
     def __init__(self, sr: int):
         k = sr / 44100.0
-        self.comb_d = [int(d * k) for d in self.COMBS]
-        self.ap_d = [int(d * k) for d in self.ALLPASSES]
-        self.combs = [FeedbackLine(d + 1) for d in self.comb_d]
-        self.aps = [FeedbackLine(d + 1) for d in self.ap_d]
+        self.lens = np.array([max(2, int(d * k)) for d in self.COMBS + self.ALLPASSES], dtype=np.intc)
+        self.buf = np.zeros(int(self.lens.sum()))
+        self.pos = np.zeros(len(self.lens), dtype=np.intc)
+        self.lp = np.zeros(len(self.COMBS))
         self.damp_state = 0.0
 
     def process(self, x: np.ndarray, size: float) -> np.ndarray:
@@ -82,12 +69,31 @@ class Reverb:
         # sanfte Hoehendaempfung am Eingang (One-Pole), haelt den Hall weich
         y, zf = lfilter([0.4], [1.0, -0.6], x, zi=[self.damp_state])
         self.damp_state = zf[0]
-        y = y * 0.25
-        acc = np.zeros_like(x)
-        for line, d in zip(self.combs, self.comb_d):
-            acc += line.process(y, d, g)[0]
-        out = acc * 0.25
-        for line, d in zip(self.aps, self.ap_d):
-            v, vd = line.process(out, d, 0.5)
-            out = vd - 0.5 * v
+        out = np.empty(len(x))
+        fast.lib.reverb(len(x), fast.ptr(y), fast.ptr(out), fast.ptr(self.buf), fast.ptr(self.lens),
+                        fast.ptr(self.pos), fast.ptr(self.lp), len(self.COMBS), len(self.ALLPASSES),
+                        g, HALL_DAMP, HALL_AP, HALL_GAIN)
         return out
+
+
+class TapeDelay:
+    """Echo wie ein Bandecho (C-Kern tape_delay): Wiederholungen werden dunkler und leicht
+    gesaettigt, die Zeit gleitet beim Drehen (Tonhoehe zieht) statt zu springen."""
+
+    def __init__(self, sr: int, max_s: float):
+        self.sr = sr
+        self.buf = np.zeros(int(max_s * sr) + 2)
+        self._w = ctypes.c_int(0)
+        self._w_addr = ctypes.addressof(self._w)
+        self.st = np.zeros(3)
+        self.glide = 1.0 - math.exp(-1.0 / (TAPE_GLIDE_S * sr))
+        self.lpc, self.hpc = _one_pole(TAPE_LP_HZ, sr), _one_pole(TAPE_HP_HZ, sr)
+
+    def process(self, x: np.ndarray, time_s: float, fb: float) -> np.ndarray:
+        """Liefert nur das Echo (ohne trockenes Signal)."""
+        x = np.ascontiguousarray(x, dtype=np.float64)
+        y = np.empty(len(x))
+        fast.lib.tape_delay(len(x), fast.ptr(x), fast.ptr(y), fast.ptr(self.buf), len(self.buf),
+                            self._w_addr, fast.ptr(self.st), float(time_s * self.sr), self.glide,
+                            TAPE_MAX_STEP, float(fb), self.lpc, self.hpc)
+        return y

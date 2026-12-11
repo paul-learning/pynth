@@ -71,8 +71,10 @@ def _load():
         lib.render_voices.restype = None
         lib.ladder_lowpass.argtypes = [_I, _P, _P, _P, _D, _D, _D, _D, _D, _P]
         lib.ladder_lowpass.restype = None
-        lib.feedback_line.argtypes = [_I, _P, _P, _P, _P, _I, _P, _I, _D]
-        lib.feedback_line.restype = None
+        lib.reverb.argtypes = [_I, _P, _P, _P, _P, _P, _P, _I, _I, _D, _D, _D, _D]
+        lib.reverb.restype = None
+        lib.tape_delay.argtypes = [_I, _P, _P, _P, _I, _P, _P, _D, _D, _D, _D, _D, _D]
+        lib.tape_delay.restype = None
         lib.iir_filter.argtypes = [_I, _P, _P, _P, _P, _I, _P]
         lib.iir_filter.restype = None
         return lib

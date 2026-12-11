@@ -44,6 +44,10 @@ Polyphoner Subtraktiv-Synth in Python (numpy + kleiner C-Kern), spielbar per MID
 * **Delay**: zwei Regler. „Delay Zeit“ und „Delay“, der Mix und Feedback gemeinsam
   hochdreht (0 = aus, 1 = Mix 0,6 / Feedback 0,85). Alte Presets, `state.json`,
   MIDI-Map und Controller-Bänke mit „Delay Mix“ werden beim Laden übernommen.
+  Klingt wie ein Bandecho: jede Wiederholung wird dunkler und leicht gesättigt, und
+  Drehen an der Zeit lässt die Tonhöhe ziehen, statt zu knacksen.
+* **Hall**: Freeverb-Art, 8 Kammfilter mit Höhendämpfung im Nachhall (wird mit jeder
+  Runde dunkler, wie ein echter Raum) und 4 Allpässe für Dichte, ganz im C-Kern.
 * **Web-Stack**: nur Python-Standardbibliothek (`http.server` + Server-Sent Events),
   `web/index.html` mit `app.css` und Vanilla-JS in `web/js/` (ohne Build). Nichts zu
   installieren, kaum RAM. Dreht man einen MIDI-Knopf, bewegt sich der Slider im Browser mit.
@@ -666,7 +670,7 @@ pynth/__main__.py Kommandozeile (Optionen, --bench, --render, --midi-monitor), r
 pynth/app.py      baut alles zusammen und verdrahtet es (einziger Ort dafür), Hauptschleife
 pynth/params.py   Parametermodell (einzige Quelle für Regler, IDs, Bereiche, Umbenennungen)
 pynth/events.py   Event-Bus für Live-Meldungen an die Browser, alle Event-Namen
-pynth/dsp.py      LFO, IIR-Filter, Delay-/Comb-/Allpass-Linien, Hall
+pynth/dsp.py      LFO, IIR-Filter, Hall, Bandecho (Schleifen im C-Kern)
 pynth/fast.py     übersetzt pynth/_kernel.c (C-Kern) nach pynth/_build/ und lädt ihn per ctypes
 pynth/engine.py   Ablauf pro Block: Events, LFO, Noise, Filter, Limiter
 pynth/voices.py   Stimmen: Zuteilung, Hüllkurve, Analog-Drift, C-Kern-Aufruf
