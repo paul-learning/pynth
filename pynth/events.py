@@ -27,7 +27,7 @@ WIFI = "wifi"              # WLAN-Zustand
 SYSTEM = "system"          # Neustart/Herunterfahren
 UPDATE = "update"          # Update-Fortschritt
 RECORDER = "recorder"      # Aufnahme: an/aus, Laufzeit (live), Liste und freier Platz (recorder.py)
-ENCODERS = "encoders"      # Encoder-Einheit: Schalter-Ebene (Baenke/global) fuer die Encoder-Ansicht
+ENCODERS = "encoders"      # Encoder-Einheiten: Seite (gruen/rot), Belegung, gehaltener Knopf fuer die Encoder-Ansicht
 MIDIOUT = "midiout"        # MIDI-Clock senden: Ausgaenge und Auswahl (clockout.py)
 
 NAMES = frozenset({PARAM, VALUES, SCHEMA, PRESETS, MIDI, MIDILAST, MIDIRAW, CONTROLLER,

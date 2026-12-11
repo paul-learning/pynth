@@ -12,7 +12,7 @@ Bibliothek UNIT_8ENCODER): 0x70 + 3*i je R, G, B; i = 0-7 Knoepfe, 8 = Schalter.
 
 Die Einheit ist empfindlich: schnelle Lesezugriffe hintereinander und SMBus-Blocklesen laufen in
 Timeouts, nach vielen Timeouts haengt sie bis zum Aus- und Einstecken. Darum lesen wir immer
-"Register schreiben, kurz warten, lesen" als zwei getrennte Zugriffe (i2c_rdwr), mit Pausen
+"Register schreiben, kurz warten, lesen" als zwei getrennte Zugriffe (os.write/os.read), mit Pausen
 dazwischen, und warten nach einem Fehler immer laenger (bis BACKOFF_MAX). Auf Bus 1 (Hardware-I2C,
 50 kHz per dtparam=i2c_arm_baudrate=50000) braucht es lange Pausen (SLOW). Auf eigenen Bussen
 (OWN_BUS, SECOND_BUS, i2c-gpio) gehen kurze Pausen (FAST, eine Runde ~0,1 s statt ~0,4 s); gibt es dort einen
@@ -41,13 +41,6 @@ REG_RGB = 0x70
 N_LEDS = 9                  # 8 Knoepfe + Schalter
 LED_BRIGHTNESS = 0.2        # WS2812 voll = ~60 mA je LED am 5-V-Pin; so reicht es und blendet nicht
 BANK_COLORS = ("#f0a03c", "#4cb3e6", "#8fd14f", "#e66fb3")   # wie --b0..--b3 in web/app.css (Test)
-PALE = 0.5                  # Knoepfe 5-8: Bankfarbe zur Haelfte mit Weiss gemischt (--b0p..--b3p, Test)
-
-
-def pale(hexcolor: str, amount: float = PALE) -> str:
-    """Hellere Schattierung der Bankfarbe fuer Knopf 5-8 (LEDs und Encoder-Ansicht)."""
-    h = hexcolor.lstrip("#")
-    return "#" + "".join(f"{round(int(h[i:i + 2], 16) + (255 - int(h[i:i + 2], 16)) * amount):02x}" for i in (0, 2, 4))
 COUNTS_PER_DETENT = 2
 MAX_JUMP = 400              # groessere Spruenge zwischen zwei Abfragen: Einheit neu gestartet, ignorieren
 

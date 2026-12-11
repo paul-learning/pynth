@@ -22,7 +22,6 @@ function buildCtrl() {
     + ` (${b.params.filter(Boolean).length}/8)`;
   const pill = $('#bankpill'), txt = bankLabel(bank, ctrl.bank);
   document.documentElement.style.setProperty('--bank', `var(--b${ctrl.bank})`);
-  document.documentElement.style.setProperty('--bp', `var(--b${ctrl.bank}p)`);
   if (pill.textContent && pill.textContent !== txt) { pill.classList.remove('flash'); void pill.offsetWidth; pill.classList.add('flash'); }
   pill.textContent = txt;
   const bb = $('#banks'); bb.innerHTML = '';

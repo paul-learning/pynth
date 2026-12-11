@@ -14,9 +14,29 @@ import time
 
 T_START = time.monotonic()                  # vor den teuren Importen (numpy, C-Kern)
 
+import os
+import sys
+import threading
+
+NO_AUDIO_FLAGS = ("--no-audio", "--bench", "--render", "--midi-monitor", "--set-pin", "-h", "--help")
+
+
+def _preload_audio():
+    """sounddevice schon laden, waehrend numpy und der Rest importiert werden: PortAudio sucht beim
+    Import die ALSA-Karten ab (C-Code, gibt den GIL frei), das laeuft so parallel zu den Importen.
+    Ein Fehler hier ist egal: start_audio importiert dann selbst und meldet ihn."""
+    try:
+        import sounddevice  # noqa: F401
+    except Exception:                        # noqa: BLE001 - z.B. kein PortAudio, siehe start_audio
+        pass
+
+
+if __name__ == "__main__" and not any(a.split("=")[0] in NO_AUDIO_FLAGS for a in sys.argv[1:]):
+    os.environ.setdefault("SOUNDDEVICE_BACKEND", "alsa")      # wie app.import_sounddevice
+    threading.Thread(target=_preload_audio, name="audio-import", daemon=True).start()
+
 import argparse
 import logging
-import sys
 import wave
 from pathlib import Path
 

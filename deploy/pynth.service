@@ -24,7 +24,9 @@ ExecStartPre=+/bin/sh -c 'for d in /sys/class/leds/ACT /sys/class/leds/led0; do 
 ExecStartPre=+/bin/sh -c 'command -v iw >/dev/null && iw dev wlan0 set power_save off; true'
 # Rueckweg nach einem Update aus der Web-UI (#62): wird der neue Stand nach 2 Starts nicht
 # spielbereit, zurueck auf den alten Commit. Liegt ausserhalb des Repos ("-": Fehler egal).
-ExecStartPre=-/home/pynth/pynth_venv/bin/python -I /usr/local/lib/pynth/update_guard.py /home/pynth/pynth /home/pynth/pynth-data
+# Python nur, wenn ein Update aussteht (update-pending.json): spart sonst bei jedem Start einen
+# ganzen Python-Start (Pi 3: einige Zehntel Sekunden). -S: ohne site, der Waechter braucht nur stdlib.
+ExecStartPre=-/bin/sh -c '[ ! -e /home/pynth/pynth-data/update-pending.json ] || exec /home/pynth/pynth_venv/bin/python -I -S /usr/local/lib/pynth/update_guard.py /home/pynth/pynth /home/pynth/pynth-data'
 # Puffer je nach Karte (DAC-HAT/USB: 512 + "low", nach Underruns 512 + "high", Kopfhoerer-Buchse: 512 + "high"), siehe audiodev.py.
 # Knackst es mit einer Karte: --blocksize 512 --latency high anhaengen (gilt dann fuer alle).
 ExecStart=/home/pynth/pynth_venv/bin/python -m pynth
