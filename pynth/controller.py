@@ -65,7 +65,7 @@ class Controller:
         self._press = ButtonPress()                          # Weiter-/Looper-Tasten: neuer Druck? (buttons.py)
         self._learn_t = 0.0
         self.on_learned = None                               # Callback(spec): z.B. alte Direkt-Belegung loeschen
-        self._enc: dict = {}                                 # Drehgeber: pid -> (pid, x, Wert, Rest)
+        self._enc: dict = {}                                 # Drehgeber: pid -> (x, Wert, Rest)
         self.on_transport = None                             # Callback(eins aus TRANSPORT): Looper
         self._load()
 
@@ -182,10 +182,6 @@ class Controller:
             self._picked = [False] * N_KNOBS
             self._save()
             self._announce()
-
-    @_locked
-    def uses_input(self, spec: str) -> bool:
-        return any(spec in self.config[k] for k in ("knobs", "pads", "transport"))
 
     @_locked
     def forget_input(self, spec: str):
@@ -430,15 +426,15 @@ class Controller:
         Bruchteile werden gesammelt, damit auch langsames Drehen ankommt. Springt nie, darum kein
         Abholen noetig."""
         if pid in self.params.params:
-            self._nudge(pid, pid, detents, accel)
+            self._nudge(pid, detents, accel)
 
-    def _nudge(self, pid: str, key, detents: float, accel: float):
+    def _nudge(self, pid: str, detents: float, accel: float):
         p = self.params.params[pid]
         cur = self.params.values[pid]
-        last = self._enc.get(key)
-        if last is None or last[0] != pid or last[2] != cur:     # neu oder woanders geaendert
-            last = (pid, p.to_norm(cur), cur, 0.0)
-        _, x, _, rest = last
+        last = self._enc.get(pid)
+        if last is None or last[1] != cur:                       # neu oder woanders geaendert
+            last = (p.to_norm(cur), cur, 0.0)
+        x, _, rest = last
         steps = len(p.choices) if p.is_choice else (round((p.max - p.min) / p.step) if p.step else 0)
         if 0 < steps <= ENC_MAX_STEPS:                            # Stufen: eine Raste = eine Stufe
             rest += detents
@@ -450,11 +446,11 @@ class Controller:
             else:
                 self.params.set(pid, cur + n * p.step, source="midi")
             new = self.params.values[pid]
-            self._enc[key] = (pid, p.to_norm(new), new, rest)
+            self._enc[pid] = (p.to_norm(new), new, rest)
             return
         x = max(0.0, min(1.0, x + detents * accel / ENC_DETENTS_FULL))
         self.params.set_norm(pid, x, source="midi")
-        self._enc[key] = (pid, x, self.params.values[pid], 0.0)
+        self._enc[pid] = (x, self.params.values[pid], 0.0)
 
     def _knob(self, i: int, x: float):
         pid = self.config["banks"][self.bank]["params"][i]

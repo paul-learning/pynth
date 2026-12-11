@@ -300,8 +300,6 @@ def test_bank_colors_match_web_ui():
     css = (Path(__file__).resolve().parent.parent / "web" / "app.css").read_text()
     web = dict(re.findall(r"--b([0-3]):(#[0-9a-fA-F]{6})", css))
     assert [web[str(i)].lower() for i in range(4)] == list(encoders.BANK_COLORS)
-    pale = dict(re.findall(r"--b([0-3])p:(#[0-9a-fA-F]{6})", css))
-    assert [pale[str(i)].lower() for i in range(4)] == [encoders.pale(c) for c in encoders.BANK_COLORS]
 
 
 def test_voice_count_limits_poly_voices():

@@ -27,9 +27,6 @@
     "osc2": 0.15,
     "noise": 0.0
   },
-  "master": {
-    "volume": 0.75
-  },
   "env": {
     "attack": 0.005,
     "decay": 0.4,

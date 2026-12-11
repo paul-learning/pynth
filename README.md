@@ -51,6 +51,8 @@ Polyphoner Subtraktiv-Synth in Python (numpy + kleiner C-Kern), spielbar per MID
   sich der Browser). Gespeicherte Werte sind sprachneutral (`off`/`on`), Presets und
   `state.json` gelten also in beiden Sprachen.
 * **Presets**: JSON, verschachtelt nach Gruppe. Start-Presets in `presets/` (Repo), eigene in `~/pynth-data/presets/`. Fehlende Werte → Default.
+  Nur der Klang gehört zum Preset: Master-Lautstärke, Stimmenzahl, Transponieren, Arp und Looper
+  bleiben beim Laden stehen und werden nicht mitgespeichert (#145).
   Ältere Formate werden beim Laden übersetzt (Mistral-Format und Pynth 0.1, z.B.
   `osc1.level` → `mix.osc1`); auch alte `midi_map.json`-Einträge werden umgeschrieben.
   Der letzte Zustand wird alle 5 s in `state.json` gesichert und beim Start geladen.
@@ -80,7 +82,7 @@ Zeitstempel in `backups/` (die letzten 30). Zurückholen: Pynth stoppen, gewüns
 `/home/pynth/pynth-data/`, anderer Ort: `--data` oder `PYNTH_DATA`): `state.json`, `loop.json`,
 `controller.json`, `midi_map.json`, `pin.json`, `backups/` und eigene Presets in `presets/`.
 Pynth ändert nie Dateien im Repo, darum kann `git pull` (auch der Update-Knopf) nicht an
-lokalen Änderungen scheitern. Die 6 Start-Presets bleiben im Repo: Speichern unter ihrem Namen
+lokalen Änderungen scheitern. Die Start-Presets bleiben im Repo: Speichern unter ihrem Namen
 legt eine eigene Kopie an, die sie verdeckt; Löschen der Kopie bringt das Original zurück,
 Löschen eines Start-Presets blendet es nur aus (`hidden_presets.json`).
 **Umzug von älteren Ständen** passiert beim ersten Start von selbst: Nutzerdateien und eigene
@@ -115,6 +117,8 @@ Autostart: siehe `deploy/pynth.service` (Kommentar oben in der Datei, Puffer je 
 
 Pynth wartet beim Booten nicht mehr aufs WLAN (`deploy/pynth.service` startet nur noch nach
 `sound.target`) und braucht kein scipy (spart auf dem Pi beim Start einige Sekunden). Die Web-UI ist erreichbar, sobald das WLAN da ist.
+Der Rückweg-Wächter (`update_guard.py`) startet nur dann ein eigenes Python, wenn ein Update
+aussteht, und sounddevice/PortAudio (sucht die Soundkarten ab) lädt parallel zu numpy.
 
 Die grüne ACT-LED zeigt, wie weit pynth ist:
 
@@ -320,10 +324,9 @@ Alle Bänke starten leer und werden selbst belegt:
   Verknüpfung an, die im Browser öffnet; dort also besser „⛶“ nehmen.)
   Solange die Live-Ansicht so maximiert ist, bleibt das Display an (Wake-Lock bzw. über http
   ein stilles Video in Schleife); in der Detail-Ansicht geht es wie gewohnt aus.
-  **„🎛 Encoder“** stellt die 8 Kacheln in eine Reihe wie an der Encoder-Einheit (Knopf 5-8 in
-  hellerer Bankfarbe, wie die LEDs der Einheit). Steht deren
-  Schalter auf 0, zeigt die Reihe die Ebene global (Lautstärke, Stimmen, Glide, Arp, ...) samt dem,
-  was Drücken gerade tut bzw. eingestellt ist; auf 1 wieder die Bank. **„⌨ Tastatur“** blendet die
+  **„🎛 Encoder“** zeigt je Encoder-Einheit eine Reihe mit 8 Kacheln, so wie die Knöpfe liegen
+  (grüne bzw. rote Seite je nach Schalter, siehe „Encoder-Einheit“ unten); ohne Einheit die 8 Knobs
+  der aktiven Bank in einer Reihe. **„⌨ Tastatur“** blendet die
   Klaviatur in der Live-Ansicht ein. Beides merkt sich der Browser.
 * **Bänke benennen**: unter den Bank-Tasten in „Controller-Knobs“ (z.B. „Filter“, „FX“); der Name
   steht dann in der Bank-Anzeige und groß in der Live-Ansicht.
@@ -394,7 +397,7 @@ von Encoder 1.
 * **Einrichtung am Pi**: I2C an (`raspi-config`), in `/boot/firmware/config.txt`
   `dtparam=i2c_arm_baudrate=50000` (bei 100 kHz laufen Abfragen der Einheit in Timeouts),
   `sudo usermod -aG i2c pynth` (Dienst-Benutzer darf an den Bus). Kein Zusatzpaket: pynth liest
-  `/dev/i2c-1` direkt, ohne `smbus2` (dessen Zugriff hält den GIL, bei Timeouts bis zu 1 s lang).
+  `/dev/i2c-N` direkt, ohne `smbus2` (dessen Zugriff hält den GIL, bei Timeouts bis zu 1 s lang).
 * Die Einheit ist empfindlich: gelesen wird in einem eigenen Thread, immer „Register schreiben,
   5 ms warten, lesen“ und 20 ms Pause nach jedem Zugriff, jeder Zähler und jede Taste einzeln
   (Lesen am Stück hängt die Einheit auf). Eine Runde über alles dauert an Bus 1 etwa 0,4 s, am eigenen
@@ -522,9 +525,7 @@ steht dabei, was man per SSH noch ausführen muss. Die PIN ist nur als Hash in `
    sofort zurück auf den alten Commit, Pynth läuft ohne Neustart weiter, der Fehler steht in der UI.
 2. Nach dem Neustart muss der neue Stand „spielbereit“ melden (wie die Status-LED, an systemd per
    `Type=notify`). Stürzt er zweimal ab oder hängt länger als 180 s, setzt
-   `/usr/local/lib/pynth/update_guard.py` (aus `deploy/install-netmidi.sh Netzwerk-MIDI: rtpmidid installieren, deploy/rtpmidid.ini als Einstellung
-                  (rtpmidid_asset.py wählt das passende Paket)
-deploy/update_guard.py`, läuft vor jedem Start,
+   `/usr/local/lib/pynth/update_guard.py` (aus `deploy/update_guard.py`, läuft vor jedem Start,
    liegt außerhalb des Repos) das Repo auf den alten Commit zurück. Die UI meldet das beim nächsten
    Öffnen von System → Update. Dafür braucht es keine weiteren sudo-Rechte.
 
@@ -666,6 +667,9 @@ pynth/encoders.py Drehgeber-Einheiten (M5Stack 8-Encoder), je Einheit ein I2C-Bu
 pynth/buttons.py  Tasten: neuer Druck oder Loslassen? (momentary/toggle)
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)
+pynth/midiclock.py MIDI-Clock empfangen: Looper-Tempo und Start/Stop von der Drum-Machine
+pynth/clockout.py Pi als Clock-Master: MIDI-Clock und Start/Stop an die MIDI-Ausgänge
+pynth/recorder.py Mehrspur-Aufnahme (WAV pro Spur, Ringpuffer im Audio-Callback)
 pynth/loopfile.py Looper-Schleife in loop.json sichern und beim Start laden
 pynth/audiodev.py Audio-Ausgang: Soundkarte per Name wählen, merken (audio.json), umschalten
 pynth/web.py      HTTP-API + SSE, liefert web/ aus
@@ -678,13 +682,15 @@ pynth/update.py   Update aus der Web-UI: PIN, git pull, Probelauf, Rückweg, lau
 pynth/wifi.py     WLAN-Status, Scan, Verbinden (für die Web-UI)
 deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richtet alles ein
 deploy/update_guard.py Rückweg nach kaputtem Update (läuft vor jedem Start)
+deploy/install-netmidi.sh Netzwerk-MIDI: rtpmidid installieren, deploy/rtpmidid.ini als Einstellung
+                  (rtpmidid_asset.py wählt das passende Paket)
 pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
 pynth/datadir.py  Ordner für Nutzerdaten (~/pynth-data), einmaliger Umzug aus dem Repo
 pynth/gitutil.py  git im Checkout aufrufen (Update, Presets wiederherstellen)
 tests/            pytest (siehe Tests)
 docs/reviews/     Wartbarkeits-Checks (Reports und Refactoring-Plan)
 web/index.html    Web-UI: Seite (Markup), app.css, js/*.js (klassische Skripte, ohne Build)
-presets/*.json    6 Start-Presets
+presets/*.json    Start-Presets
 ```
 
 ## Tests

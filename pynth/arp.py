@@ -21,7 +21,6 @@ import random
 
 DIVISIONS = {"1/4": 1.0, "1/8": 0.5, "1/16": 0.25, "1/8T": 1.0 / 3.0}   # Schritt in Schlaegen
 GATE = 0.5                # Anteil des Schritts, den eine Note klingt
-SYNC_STATES = ("countin", "recording", "playing", "overdub")
 
 
 class Arp:
