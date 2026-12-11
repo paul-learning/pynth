@@ -474,9 +474,9 @@ def test_leds_unit_color_and_red_page(tmp_path):
     e1, e2 = Unit(0x41, 0, 3), Unit(0x41, 1, 4)
     b(e1, ("switch", 1))
     b(e2, ("switch", 1))
-    orange, blue = encoders.UNIT_COLORS
-    assert b.leds(e1) == [encoders.rgb(orange)] * 4 + [encoders.rgb(encoders.pale(orange))] * 4 + [encoders.rgb(encoders.SWITCH_GREEN)]
-    assert b.leds(e2)[0] == encoders.rgb(blue)
+    orange, blue, green, pink = (encoders.rgb(c) for c in encoders.BANK_COLORS)
+    assert b.leds(e1) == [orange] * 4 + [blue] * 4 + [encoders.rgb(encoders.SWITCH_GREEN)]
+    assert b.leds(e2)[:8] == [green] * 4 + [pink] * 4
     b(e1, ("switch", 0))
     dim = encoders.rgb("#ffffff", encoders.RED_DIM)
     bright = encoders.rgb("#ffffff", encoders.RED_ON)
