@@ -147,9 +147,21 @@ systemd-analyze critical-chain pynth.service  # worauf der Dienst beim Booten wa
 systemd-analyze blame | head -20              # langsamste Dienste
 ```
 
-Weitere Sekunden spart man auf dem Pi meist mit Diensten, die pynth nicht braucht (nur wenn
-man sie wirklich nicht nutzt): `sudo systemctl disable NetworkManager-wait-online ModemManager
-cups triggerhappy`, dazu `disable_splash=1` und `boot_delay=0` in `/boot/firmware/config.txt`.
+**Pi schneller hochfahren** (freiwillig): die meiste Zeit vergeht beim Booten, bevor pynth
+überhaupt startet. Gemessen am Pi 3: pynth startete erst 31 s nach dem Einschalten des Kernels,
+davor lief u.a. cloud-init (~9 s, richtet nur beim allerersten Start Benutzer und WLAN ein).
+
+```bash
+sudo bash /home/pynth/pynth/deploy/install-fastboot.sh          # zeigt, was es tut, fragt nach
+sudo reboot
+sudo bash /home/pynth/pynth/deploy/install-fastboot.sh --undo   # alles zurück
+```
+
+Das Skript schaltet cloud-init ab, dazu `NetworkManager-wait-online`, `ModemManager`, `cups`,
+`triggerhappy` und die Timer `apt-daily`, `apt-daily-upgrade`, `man-db` (laufen sonst auch mitten
+im Spielen; Updates dann von Hand: `sudo apt update && sudo apt full-upgrade`), und setzt
+`disable_splash=1`, `boot_delay=0` in `config.txt` sowie `quiet` in `cmdline.txt`. WLAN, Hotspot,
+avahi, Bluetooth (BLE-MIDI), rtpmidid, ssh, I2C und DAC bleiben, wie sie sind.
 Nach einem Update, das `pynth/_kernel.c` ändert, dauert der erste Start ein paar Sekunden
 länger (der C-Kern wird neu übersetzt).
 
@@ -682,6 +694,7 @@ pynth/update.py   Update aus der Web-UI: PIN, git pull, Probelauf, Rückweg, lau
 pynth/wifi.py     WLAN-Status, Scan, Verbinden (für die Web-UI)
 deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richtet alles ein
 deploy/update_guard.py Rückweg nach kaputtem Update (läuft vor jedem Start)
+deploy/install-fastboot.sh Pi schneller hochfahren (cloud-init und unnötige Dienste aus, --undo)
 deploy/install-netmidi.sh Netzwerk-MIDI: rtpmidid installieren, deploy/rtpmidid.ini als Einstellung
                   (rtpmidid_asset.py wählt das passende Paket)
 pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
