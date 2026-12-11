@@ -147,3 +147,27 @@ def test_rename(tmp_path):
         store.rename(ps, "Gibtsnicht", "X")
     with pytest.raises(ValueError):
         store.rename(ps, "Pluck", "   ")
+
+
+def test_preset_laden_laesst_master_lautstaerke_stehen(tmp_path):
+    """Master-Lautstaerke gehoert nicht zum Klang: Preset-Wechsel aendert sie nicht,
+    auch wenn eine aeltere Preset-Datei sie noch enthaelt; Speichern schreibt sie nicht."""
+    store = PresetStore(tmp_path / "presets")
+    alt = {"name": "Alt", "osc1": {"wave": "sine"}, "master": {"volume": 0.2},
+           "looper": {"bpm": 90}}
+    (tmp_path / "presets" / "alt.json").write_text(json.dumps(alt))
+    ps = ParamStore()
+    ps.set("master.volume", 0.9)
+    ps.load_flat(store.load("Alt"), "Alt")
+    assert ps.values["master.volume"] == 0.9
+    assert ps.values["looper.bpm"] == 120                # auch andere Spielhilfen bleiben
+    assert ps.values["osc1.wave"] == "sine"
+    f = store.save("Neu", ps.values)
+    assert "master" not in json.loads(f.read_text())
+
+
+def test_state_json_stellt_master_lautstaerke_wieder_her():
+    """Nach dem Neustart (state.json) kommt die Lautstaerke dagegen zurueck."""
+    ps = ParamStore()
+    ps.load_flat(flatten({"master": {"volume": 0.3}}))
+    assert ps.values["master.volume"] == 0.3

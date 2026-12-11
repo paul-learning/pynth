@@ -98,7 +98,8 @@ PARAMS: list[Param] = [
     Param("mix.osc1", "Osc 1", "mix", 0, 1, 0.6),
     Param("mix.osc2", "Osc 2", "mix", 0, 1, 0.3),
     Param("mix.noise", "Noise", "mix", 0, 1, 0.0),
-    Param("master.volume", "Master", "mix", 0, 1, 0.7),
+    # Master: Lautstaerke des Geraets, nicht Teil des Klangs (Preset-Wechsel aendert sie nicht)
+    Param("master.volume", "Master", "mix", 0, 1, 0.7, preset=False),
 
     Param("env.attack", "Attack", "env", 0.002, 8, 0.01, curve="exp", unit="s"),
     Param("env.decay", "Decay", "env", 0.01, 8, 0.4, curve="exp", unit="s"),
