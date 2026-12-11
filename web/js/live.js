@@ -28,7 +28,7 @@ function refreshPress() {
 }
 function buildEnc(grid, lb) {   // Reihen der Encoder-Einheiten
   const units = encUnits(), pages = [...new Set(units.map(u => u.page))];
-  lb.textContent = pages.map(pg => pg === 'red' ? tr('Seite rot') : tr('Seite grün')).join(' · ');
+  lb.textContent = pages.map(pg => pg === 'red' ? tr('Global') : tr('Live')).join(' · ');   // Seite rot / grün
   lb.style.color = pages.length === 1 && pages[0] === 'red' ? '#e8e8e8' : '';
   grid.innerHTML = '';
   units.forEach((u, ui) => {

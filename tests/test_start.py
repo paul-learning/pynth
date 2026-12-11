@@ -163,6 +163,9 @@ def test_encoder_view_rows_follow_units_and_keyboard_toggle(running, tmp_path):
         names = page.eval_on_selector_all("#liveknobs .lk .nm", "e => e.map(x => x.textContent)")
         assert names[0] == "Waveform" and names[15] in ("Choose preset", "Preset wählen")   # gehalten: Welle
         assert page.eval_on_selector_all("#liveknobs .lk.red", "e => e.length") == 8
+        assert page.inner_text("#livebank") == "Live · Global"                # Seite je Encoder
+        loop = page.eval_on_selector("#liveloop", "e => e.getBoundingClientRect().height")
+        assert loop < 90                                                     # Looper als schmale Leiste
         page.evaluate("setEnc({units: [{online: false}]})")
         assert page.inner_text("#livebank").lower().startswith("bank")
         page.click("#kbbtn")

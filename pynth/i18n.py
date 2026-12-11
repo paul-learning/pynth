@@ -262,8 +262,8 @@ EN = {
     "Modus": "Mode",
     "Transponieren": "Transpose",
     # Encoder-Ansicht (live.js) und Belegung (encoders.py)
-    "Seite grün": "Green page",
-    "Seite rot": "Red page",
+    "Global": "Global",
+    "Live": "Live",
     "Presets": "Presets",
     "Preset wählen": "Choose preset",
     "gedrückt": "pressed",
