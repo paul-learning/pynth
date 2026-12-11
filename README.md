@@ -386,6 +386,14 @@ von Encoder 1.
 * **Encoder-Ansicht** (Live-Ansicht, „🎛 Encoder“): je Einheit eine Reihe mit 8 Kacheln in den
   Farben der LEDs; Knopf gedrückt halten zeigt, was gedrückt drehen dort tut. Ohne Einheit zeigt
   sie die aktive Knob-Bank. Die Knob-Bänke gelten nur noch für den MIDI-Controller.
+* **Große Kippschalter statt der kleinen** (für ein Gehäuse): je Encoder ein Kippschalter zwischen
+  einem GPIO und GND, mit Dupont-Kabeln, ohne Löten, ohne Widerstand (pynth schaltet den internen
+  Pull-up ein). Encoder 1: **Pin 15 (GPIO 22)** und GND **Pin 14**; Encoder 2: **Pin 16 (GPIO 23)**
+  und GND **Pin 20**. Geschlossen = grüne Seite, offen = rote Seite. Ein offener Schalter sieht aus
+  wie ein nicht angeschlossener Pin; darum gilt der große Schalter erst, wenn er einmal geschlossen
+  war (bis dahin der kleine am Encoder; danach zählt der kleine nicht mehr). Der Dienst-Benutzer
+  braucht die Gruppe gpio: `sudo usermod -aG gpio pynth`. Andere Pins: `--page-switches 5,6`,
+  aus: `--page-switches off`.
 * **Busse**: jede Einheit an ihrem eigenen Bus, beide mit der Adresse `0x41` (kein Umstellen
   nötig). Standard: Encoder 1 an Bus 3 (sonst Bus 1), Encoder 2 an Bus 4, wenn es ihn gibt. Selbst
   festlegen: `--encoders 3:0x41,4:0x41` (Bus:Adresse, in der Reihenfolge Encoder 1, Encoder 2).
@@ -663,6 +671,7 @@ pynth/midimap.py  Direkt-Belegung CC -> Regler (midi_map.json) und deren Learn (
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten, Controller-Learn
 pynth/ctrlconfig.py controller.json: Aufbau, Standardwerte, Laden
 pynth/encoders.py Drehgeber-Einheiten (M5Stack 8-Encoder), je Einheit ein I2C-Bus: Abfrage-Thread, Belegung LAYOUT
+pynth/pageswitch.py Grosse Kippschalter an GPIO fuer die Encoder-Seite (gruen/rot), /dev/gpiochip ohne Zusatzpaket
 pynth/buttons.py  Tasten: neuer Druck oder Loslassen? (momentary/toggle)
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)

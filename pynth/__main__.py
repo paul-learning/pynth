@@ -30,6 +30,7 @@ from . import app
 from .app import ROOT
 from .datadir import default_dir, prepare
 from .encoders import parse_units
+from .pageswitch import DEFAULT_PINS, parse_pins
 from .engine import Engine
 from .leds import StatusLed
 from .params import ParamStore
@@ -84,6 +85,9 @@ def parse_args():
     ap.add_argument("--encoders", type=parse_units, default=None, metavar="BUS:ADR",
                     help="M5Stack 8-Encoder: Encoder 1, 2 als Bus:Adresse, z.B. 3:0x41,4:0x41 (Standard: "
                          "Bus 3 bzw. 1 und Bus 4, wenn eingerichtet, je 0x41; 'off' = aus). Ohne Einheit laeuft pynth normal")
+    ap.add_argument("--page-switches", type=parse_pins, default=DEFAULT_PINS, metavar="GPIO",
+                    help="Grosse Kippschalter fuer die Encoder-Seite (gruen/rot) an GPIO, je Encoder einer "
+                         "(Standard 22,23; 'off' = aus). Gilt erst, wenn der Schalter einmal geschlossen war")
     ap.add_argument("--i2c-bus", type=int, default=None,
                     help="I2C-Bus fuer Encoder ohne Bus in --encoders (Standard: 3, wenn eingerichtet, sonst 1)")
     ap.add_argument("-v", "--verbose", action="store_true")
