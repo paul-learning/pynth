@@ -196,10 +196,7 @@ def build_encoders(args, controller, panic=None, on_view=None, presets=None, par
         controller, panic=panic,
         presets=presets.list if presets else None,
         load_preset=(lambda name: params.load_flat(presets.load(name), name)) if presets and params else None)
-    from .pageswitch import PageSwitches
-    pins = getattr(args, "page_switches", None)
-    switches = PageSwitches(pins[:len(units)]) if pins else None      # grosse Kippschalter je Encoder
-    return encoders.EncoderPoller(units, binding, on_view=on_view, page_switches=switches)
+    return encoders.EncoderPoller(units, binding, on_view=on_view)
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,

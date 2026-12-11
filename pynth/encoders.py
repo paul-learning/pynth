@@ -213,7 +213,7 @@ class EncoderPoller:
     """Fragt alle Einheiten nacheinander ab (Thread "encoders") und ruft on_event(unit, event)."""
 
     def __init__(self, units, on_event, bus_factory=None, clock=time.monotonic, sleep=time.sleep,
-                 on_view=None, page_switches=None):
+                 on_view=None):
         """units: ((Bus, Adresse), ...) in Reihenfolge Encoder 1, 2, ...; bus_factory(bus) -> I2C."""
         self.units = [Unit(a, i, b) for i, (b, a) in enumerate(units)]
         self.on_event = on_event
@@ -222,8 +222,6 @@ class EncoderPoller:
         self._view: dict | None = None
         self._bus_factory = bus_factory or (lambda bus: I2C(bus, fast=bus != DEFAULT_BUS))
         self._buses: dict = {}                         # Bus -> I2C (beim ersten Zugriff geoeffnet)
-        self.page_switches = page_switches             # grosse Kippschalter (pageswitch.py) oder None
-        self._ext: list = [None] * len(self.units)     # deren Stellung je Einheit (None = kleiner Schalter gilt)
         self.clock, self.sleep = clock, sleep
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -278,8 +276,6 @@ class EncoderPoller:
             log.info("%s verbunden", self._name(u))
         u.online, u.failures = True, 0
         for ev in u.update(*raw):
-            if ev[0] == "switch" and self._ext[u.index] is not None:
-                continue                                # grosser Schalter gilt, der kleine nicht
             try:
                 self.on_event(u, ev)
             except Exception:                       # noqa: BLE001 - ein Fehler darf das Abfragen nicht stoppen
@@ -297,20 +293,7 @@ class EncoderPoller:
                     u.leds[i] = c
         u.leds = want
 
-    def _poll_page_switches(self):
-        """Grosse Kippschalter: Stellung geaendert -> wie der Schalter am Encoder melden."""
-        if self.page_switches is None:
-            return
-        for u, v in zip(self.units, self.page_switches.poll()):
-            if v is not None and v != self._ext[u.index]:
-                self._ext[u.index] = v
-                try:
-                    self.on_event(u, ("switch", v))
-                except Exception:                   # noqa: BLE001
-                    log.exception("Grosser Schalter %s", v)
-
     def poll_once(self):
-        self._poll_page_switches()
         for u in self.units:
             self.poll_unit(u)
         self._report()
@@ -356,8 +339,6 @@ class EncoderPoller:
         finally:
             for b in self._buses.values():
                 b.close()
-            if self.page_switches is not None:
-                self.page_switches.close()
 
     def start(self):
         if self.units and self._thread is None:
