@@ -10,10 +10,11 @@ Format (verschachtelt nach Gruppe, Schluessel = Teil nach dem Punkt):
   "env":    {"attack": 0.5, "decay": 1.0, "sustain": 0.7, "release": 2.0},
   "filter": {"cutoff": 1000, "resonance": 0.5, "drive": 0.0, "env_amount": 0.3},
   "lfo":    {"wave": "sine", "target": "filter", "rate": 0.3, "depth": 0.2},
-  "fx":     {"delay": 0.2, "delay_time": 0.35, "reverb_mix": 0.3, "reverb_size": 0.7},
-  "master": {"volume": 0.7}
+  "fx":     {"delay": 0.2, "delay_time": 0.35, "reverb_mix": 0.3, "reverb_size": 0.7}
 }
-Fehlende Werte bekommen den Default, unbekannte werden ignoriert. Aeltere Formate
+Fehlende Werte bekommen den Default, unbekannte werden ignoriert. Werte, die nicht zum Klang
+gehoeren (Param.preset=False, z.B. Master-Lautstaerke, Looper-BPM), stehen nicht im Preset und
+werden beim Laden ignoriert, auch wenn eine aeltere Datei sie noch enthaelt. Aeltere Formate
 werden beim Laden uebersetzt: das Mistral-Format ("type", "volume", "envelope",
 "effects"), Pynth 0.1 ("osc1.level" usw. -> "mix.osc1") und das alte Delay
 ("delay_mix" + "delay_feedback" -> ein Regler "delay").
@@ -32,6 +33,8 @@ HIDDEN = "hidden_presets.json"
 
 _ALIASES = {"envelope": "env", "effects": "fx"}
 _KEY_ALIASES = {"type": "wave", "volume": "level", "reverb": "reverb_mix"}
+# Nicht Teil des Klangs: ein Preset setzt diese Werte nie (Master, Looper, Arp, Stimmenzahl ...)
+NOT_PRESET = frozenset(p.id for p in PARAMS if not p.preset)
 
 
 def nest(flat: dict, name: str, preset: bool = False) -> dict:
@@ -135,7 +138,8 @@ class PresetStore:
         f = self._find(name)
         if f is None:
             raise KeyError(name)
-        return flatten(json.loads(f.read_text()))
+        flat = flatten(json.loads(f.read_text()))
+        return {k: v for k, v in flat.items() if k not in NOT_PRESET}
 
     def save(self, name: str, flat: dict) -> Path:
         f = self._scan(self.folder).get(name)
