@@ -14,7 +14,9 @@ Puffer (Latenz): externe Karten (DAC-HAT ueber I2S, USB-Interface) laufen mit FA
 ALSA-Puffer "low"), eingebaute Ausgaenge und der Systemstandard mit SAFE (512, "high") wie bisher.
 256 Samples (5,8 ms) waren zu knapp: haelt ein anderer Thread den GIL ein paar ms, reisst der Block
 (Underruns auf dem Pi mit DAC Pro). Kommen trotzdem Underruns (UNDERRUN_LIMIT in UNDERRUN_WINDOW s),
-schaltet check_underruns() die Karte bis zum naechsten Start auf SAFE (kurz still).
+schaltet check_underruns() die Karte bis zum naechsten Start auf SAFE (kurz still). In den ersten
+STARTUP_GRACE s nach dem Start zaehlen Underruns nicht: der Pi bootet da oft noch (WLAN, Dienste),
+und ein paar Knackser beim Hochfahren sollen nicht bis zum Neustart die Latenz verdoppeln.
 --blocksize/--latency auf der Kommandozeile gelten fuer alle und schalten nichts um.
 
 Mithoeren: Eingaenge der gewaehlten Karte (z.B. Drum Machine an der Scarlett) mischt pynth in den
@@ -47,6 +49,7 @@ SAFE = (512, "high")                   # eingebaut (Kopfhoerer-Buchse, HDMI) und
 FAST = (512, "low")                    # externe Karte: DAC-HAT, USB-Interface
 UNDERRUN_LIMIT = 5                     # so viele Underruns ...
 UNDERRUN_WINDOW = 60.0                 # ... in so vielen Sekunden: auf SAFE umschalten
+STARTUP_GRACE = 60.0                   # so lange nach dem Start zaehlen Underruns nicht (Pi bootet noch)
 _HW = re.compile(r"\s*\(hw:\d+,\d+\)\s*$")
 
 
@@ -135,6 +138,7 @@ class AudioOut:
         self.safe = False                   # nach zu vielen Underruns: SAFE bis zum Neustart
         self.buffer: tuple | None = None    # (blocksize, latency) des laufenden Streams
         self._underruns: list = []          # [(Zeit, Zaehlerstand)] im Fenster UNDERRUN_WINDOW
+        self._first_check: float | None = None    # erster check_underruns (Start), fuer STARTUP_GRACE
         st = load_json(self.file)
         saved = st.get("device") if isinstance(st, dict) else None
         self.choice = str(saved) if saved else (device_arg or AUTO)
@@ -205,6 +209,11 @@ class AudioOut:
         Zu viele im Fenster und der Stream laeuft mit FAST: auf SAFE umschalten. -> True, wenn umgeschaltet."""
         with self._lock:
             hist = self._underruns
+            if self._first_check is None:
+                self._first_check = now
+            if now - self._first_check < STARTUP_GRACE:     # Pi bootet noch: nicht zaehlen
+                hist[:] = [(now, count)]
+                return False
             hist.append((now, count))
             while hist and hist[0][0] < now - UNDERRUN_WINDOW:
                 hist.pop(0)

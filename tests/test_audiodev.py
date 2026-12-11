@@ -1,7 +1,7 @@
 """Audio-Ausgang waehlen (audiodev.py): per Name statt Kartennummer, USB bevorzugt, Kanal-Fallback."""
 import json
 
-from pynth.audiodev import FAST, SAFE, UNDERRUN_LIMIT, UNDERRUN_WINDOW, AudioOut, base_name, buffer_for, channel_options, pick
+from pynth.audiodev import FAST, SAFE, STARTUP_GRACE, UNDERRUN_LIMIT, UNDERRUN_WINDOW, AudioOut, base_name, buffer_for, channel_options, pick
 
 ONBOARD = [
     {"name": "bcm2835 Headphones: - (hw:0,0)", "max_output_channels": 8},
@@ -200,12 +200,14 @@ def test_puffer_von_der_kommandozeile_fuer_alle_karten(tmp_path):
 def test_zu_viele_underruns_schalten_auf_sicheren_puffer(tmp_path):
     out, opened, _, _ = make(tmp_path, [DAC] + ONBOARD)
     out.start()
+    t = STARTUP_GRACE
     assert not out.check_underruns(0, 0.0)
-    assert not out.check_underruns(UNDERRUN_LIMIT - 1, 30.0)     # noch unter der Grenze
-    assert out.check_underruns(UNDERRUN_LIMIT, 40.0)
+    assert not out.check_underruns(0, t)
+    assert not out.check_underruns(UNDERRUN_LIMIT - 1, t + 30.0)     # noch unter der Grenze
+    assert out.check_underruns(UNDERRUN_LIMIT, t + 40.0)
     assert (opened[-1].blocksize, opened[-1].latency_arg) == SAFE
     n = len(opened)
-    assert not out.check_underruns(10 * UNDERRUN_LIMIT, 45.0)    # schon sicher: nicht nochmal
+    assert not out.check_underruns(10 * UNDERRUN_LIMIT, t + 45.0)    # schon sicher: nicht nochmal
     assert len(opened) == n
     out.select("RPi DAC Pro")                                    # neue Wahl: wieder schnell
     assert (opened[-1].blocksize, opened[-1].latency_arg) == FAST
@@ -219,8 +221,19 @@ def test_vereinzelte_underruns_schalten_nicht(tmp_path):
     assert len(opened) == 1
 
 
+def test_underruns_beim_hochfahren_zaehlen_nicht(tmp_path):
+    out, opened, _, _ = make(tmp_path, [DAC] + ONBOARD)
+    out.start()
+    out.check_underruns(0, 0.0)
+    assert not out.check_underruns(5 * UNDERRUN_LIMIT, 15.0)          # Pi bootet noch: bleibt schnell
+    assert not out.check_underruns(5 * UNDERRUN_LIMIT, STARTUP_GRACE)  # danach zaehlt nur Neues
+    assert not out.check_underruns(5 * UNDERRUN_LIMIT + 1, STARTUP_GRACE + 5.0)
+    assert len(opened) == 1 and opened[-1].latency_arg == FAST[1]
+    assert out.check_underruns(6 * UNDERRUN_LIMIT, STARTUP_GRACE + 10.0)
+
+
 def test_underruns_mit_puffer_von_der_kommandozeile_schalten_nicht(tmp_path):
     out, opened, _, _ = make(tmp_path, [DAC] + ONBOARD, latency="low")
     out.start()
     out.check_underruns(0, 0.0)
-    assert not out.check_underruns(100, 1.0)
+    assert not out.check_underruns(100, STARTUP_GRACE + 1.0)
