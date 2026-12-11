@@ -65,15 +65,14 @@ class MasterVolume:
 
 
 class Delay:
-    """Feedback-Echo: ein Regler (fx.delay) setzt Mix und Feedback gemeinsam."""
+    """Bandecho (dsp.TapeDelay): ein Regler (fx.delay) setzt Mix und Feedback gemeinsam."""
 
     def __init__(self, samplerate: int):
-        self.sr = samplerate
-        self.line = dsp.FeedbackLine(int(1.6 * samplerate))
+        self.line = dsp.TapeDelay(samplerate, 1.6)
 
     def process(self, x, time_s: float, amount: float):
         dmix, dfb = delay_mix_feedback(amount)
-        _, echo = self.line.process(x, int(time_s * self.sr), dfb)
+        echo = self.line.process(x, time_s, dfb)
         if dmix > 0:
             x = x + dmix * echo
         return x

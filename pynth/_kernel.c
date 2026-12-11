@@ -136,24 +136,88 @@ void render_voices(int nv, int n, const double *vp, double *phases,
     }
 }
 
-/* Ringpuffer v[n] = x[n] + g * v[n-d] (Delay, Comb, Allpass).
- * Schreibt v und das um d verzoegerte v. w = Schreibposition (in/out). */
-void feedback_line(int n, const double *x, double *v, double *vd,
-                   double *buf, int size, int *w, int d, double g)
+/* Hall (Freeverb-Art, Mono): nc parallele Kammfilter mit Hoehendaempfung in
+ * der Rueckkopplung (jede Runde dunkler, wie ein echter Raum), danach na
+ * Allpaesse in Reihe fuer Dichte. Alle Ringpuffer liegen hintereinander in buf,
+ * len[i] = Verzoegerung der Leitung i (erst die Kammfilter, dann die Allpaesse),
+ * pos[i] = Leseposition (in/out), lp[i] = Zustand der Daempfung (nc Werte).
+ *  g: Rueckkopplung der Kammfilter (Nachhallzeit), damp: 0 = hell, 1 = dunkel
+ *  ap: Rueckkopplung der Allpaesse, gin: Eingangspegel */
+void reverb(int n, const double *x, double *y, double *buf, const int *len, int *pos,
+            double *lp, int nc, int na, double g, double damp, double ap, double gin)
+{
+    double keep = 1.0 - damp;
+    for (int i = 0; i < n; i++) {
+        double in = x[i] * gin, acc = 0.0;
+        double *b = buf;
+        for (int c = 0; c < nc; c++) {
+            int p = pos[c];
+            double out = b[p];
+            lp[c] = out * keep + lp[c] * damp;
+            b[p] = in + g * lp[c];
+            acc += out;
+            if (++p == len[c]) p = 0;
+            pos[c] = p;
+            b += len[c];
+        }
+        for (int k = nc; k < nc + na; k++) {
+            int p = pos[k];
+            double past = b[p];
+            double v = acc + ap * past;
+            b[p] = v;
+            acc = past - ap * v;
+            if (++p == len[k]) p = 0;
+            pos[k] = p;
+            b += len[k];
+        }
+        y[i] = acc;
+    }
+    for (int c = 0; c < nc; c++)
+        if (!isfinite(lp[c])) lp[c] = 0.0;
+}
+
+/* Echo wie ein Bandecho: jede Wiederholung laeuft durch Tief- und Hochpass
+ * (wird dunkler und duenner) und eine sanfte Saettigung (tanh), die
+ * Verzoegerung gleitet zum Ziel (Drehen an der Zeit zieht die Tonhoehe wie
+ * beim Band, statt zu knacksen). Lesen mit linearer Interpolation.
+ *  buf/size: Ringpuffer, w: Schreibposition (in/out)
+ *  st: [0] aktuelle Verzoegerung in Samples (0 = noch keine), [1] Tiefpass,
+ *      [2] Hochpass-Zustand
+ *  target: Ziel-Verzoegerung in Samples, glide: Anteil pro Sample, max_step:
+ *  groesste Aenderung der Verzoegerung pro Sample (begrenzt den Tonhoehensprung)
+ *  fb: Rueckkopplung, lpc/hpc: Einpol-Koeffizienten (1 - exp(-2 pi f / sr))
+ *  y: das gefilterte Echo (ohne trockenes Signal) */
+void tape_delay(int n, const double *x, double *y, double *buf, int size, int *w,
+                double *st, double target, double glide, double max_step,
+                double fb, double lpc, double hpc)
 {
     int wp = *w;
-    int rp = wp - d;
-    if (rp < 0) rp += size;
+    double d = st[0], l = st[1], h = st[2];
+    if (target < 1.0) target = 1.0;
+    if (target > size - 2) target = size - 2;
+    if (d <= 0.0) d = target;
     for (int i = 0; i < n; i++) {
-        double past = buf[rp];
-        double cur = x[i] + g * past;
-        buf[wp] = cur;
-        v[i] = cur;
-        vd[i] = past;
+        double step = (target - d) * glide;
+        if (step > max_step) step = max_step;
+        if (step < -max_step) step = -max_step;
+        d += step;
+        double rp = wp - d;
+        int r0 = (int)floor(rp);
+        double fr = rp - r0;
+        if (r0 < 0) r0 += size;
+        int r1 = r0 + 1;
+        if (r1 == size) r1 = 0;
+        double echo = buf[r0] + fr * (buf[r1] - buf[r0]);
+        l += lpc * (echo - l);
+        h += hpc * (l - h);
+        double e = l - h;
+        y[i] = e;
+        buf[wp] = x[i] + fb * tanh(e);
         if (++wp == size) wp = 0;
-        if (++rp == size) rp = 0;
     }
+    if (!isfinite(l) || !isfinite(h)) l = h = 0.0;
     *w = wp;
+    st[0] = d; st[1] = l; st[2] = h;
 }
 
 /* 4-Pol-Ladder-Tiefpass (24 dB/Okt.) im Stil des Moog-Filters, als
