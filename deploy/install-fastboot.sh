@@ -35,6 +35,26 @@ triggerhappy.service triggerhappy.socket apt-daily.timer apt-daily-upgrade.timer
 
 enabled() { systemctl is-enabled "$1" 2>/dev/null | grep -qx enabled; }
 
+# Sicherung neben der Datei auf der Boot-Partition (FAT): liest jeder PC mit SD-Kartenleser, falls
+# der Pi nicht mehr startet. Nur die erste Sicherung zaehlt (Stand vor diesem Skript).
+backup() { [ -e "$1.vor-fastboot" ] || cp "$1" "$1.vor-fastboot"; }
+
+# Nur ein vollstaendiger Block (Anfang, danach Ende) wird entfernt, samt der Leerzeile davor.
+# Fehlt das Ende (von Hand geaendert), bleibt die Datei, wie sie ist: sonst ginge alles bis zum
+# Dateiende mit (z.B. spaeter angehaengte dtoverlay-Zeilen fuer DAC oder I2C).
+has_block() {
+    awk -v b="$BEGIN" -v e="$END" '$0 == b { s = 1 } $0 == e && s { ok = 1 } END { exit !ok }' "$1"
+}
+strip_block() {
+    awk -v b="$BEGIN" -v e="$END" '
+        inb { if ($0 == e) inb = 0; next }
+        $0 == b { inb = 1; blank = 0; next }
+        { if (blank) print ""; blank = 0 }
+        $0 == "" { blank = 1; next }
+        { print }
+        END { if (blank) print "" }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
 if [ "${1:-}" = --undo ]; then
     if [ -f "$STATE/cloud-init" ]; then
         rm -f "$CLOUD/cloud-init.disabled"; echo "cloud-init wieder an"
@@ -45,11 +65,18 @@ if [ "${1:-}" = --undo ]; then
         done < "$STATE/units"
     fi
     if [ -f "$CONFIG" ] && grep -qxF "$BEGIN" "$CONFIG"; then
-        sed -i "\|^$BEGIN\$|,\|^$END\$|d" "$CONFIG"; echo "config.txt: Block entfernt"
+        if has_block "$CONFIG"; then
+            strip_block "$CONFIG"; echo "config.txt: Block entfernt"
+        else
+            echo "config.txt: pynth-fastboot-Block unvollstaendig, bitte von Hand entfernen (Datei bleibt)"
+        fi
     fi
     if [ -f "$STATE/quiet" ] && [ -f "$CMDLINE" ]; then
-        sed -i 's/ quiet$//' "$CMDLINE"; echo "cmdline.txt: quiet entfernt"
+        sed -i '1s/ quiet\([[:space:]]*\)$/\1/' "$CMDLINE"; echo "cmdline.txt: quiet entfernt"
     fi
+    sync
+    grep -qxF "$BEGIN" "$CONFIG" 2>/dev/null || rm -f "$CONFIG.vor-fastboot"
+    rm -f "$CMDLINE.vor-fastboot"
     rm -rf "$STATE"
     echo "Zurueck. Neu starten, damit es greift: sudo reboot"
     exit 0
@@ -84,6 +111,9 @@ for u in $plan_units; do echo "  $u aus"; done
 [ $plan_config = 1 ] && echo "  $CONFIG: disable_splash=1, boot_delay=0"
 [ $plan_quiet = 1 ] && echo "  $CMDLINE: quiet"
 echo "Rueckgaengig: sudo bash $0 --undo"
+if [ $plan_config = 1 ] || [ $plan_quiet = 1 ]; then
+    echo "Sicherung: $BOOT/*.vor-fastboot (am PC lesbar, falls der Pi nicht startet)"
+fi
 if [ "${1:-}" != --yes ]; then
     read -r -p "Weiter? [j/N] " a
     case "$a" in j|J|y|Y) ;; *) echo "Abgebrochen."; exit 1 ;; esac
@@ -98,11 +128,14 @@ for u in $plan_units; do
     systemctl disable "$u" >/dev/null 2>&1 && echo "$u" >> "$STATE/units"
 done
 if [ $plan_config = 1 ]; then
+    backup "$CONFIG"
     printf '\n%s\n[all]\ndisable_splash=1\nboot_delay=0\n%s\n' "$BEGIN" "$END" >> "$CONFIG"
 fi
 if [ $plan_quiet = 1 ]; then
+    backup "$CMDLINE"
     sed -i '1s/[[:space:]]*$/ quiet/' "$CMDLINE"
     touch "$STATE/quiet"
 fi
+sync                                     # Boot-Partition (FAT) sicher auf die Karte, vor dem reboot
 echo "Fertig. Neu starten, dann vergleichen: sudo reboot"
 echo "  systemd-analyze; journalctl -u pynth -b | grep Startzeit"
