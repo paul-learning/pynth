@@ -36,7 +36,8 @@ class MidiManager:
         self.controller = controller
         self.on_clock = None                         # (Art, Port, Song Position) -> Meldung oder None
         self.ports: dict[str, object] = {}
-        self.net: dict = {"on": False, "name": ""}  # Netzwerk-MIDI (rtpmidid), midiports.net_status
+        self.net: dict = {"on": False, "name": "", "allowed": True}  # midiports.net_status
+        self.net_allowed = lambda: True              # Schalter Netzwerk-MIDI (app.py)
         self.last_message = ""
         self._last_shown = 0.0
         self._hold_until = 0.0
@@ -88,6 +89,8 @@ class MidiManager:
 
     # ----------------------------- Eingang -----------------------------
     def _on_message(self, msg, port: str = ""):
+        if midiports.is_network(port) and not self.net_allowed():
+            return                                  # ausgeschaltet: bis zum naechsten Scan schon still
         with self._lock:
             self._handle(msg, port)
 
@@ -159,8 +162,9 @@ class MidiManager:
         except Exception as e:
             log.warning("MIDI-Scan fehlgeschlagen: %s", e)
             return
-        wanted = {n for n in names if midiports.usable(n)}
-        net = midiports.net_status()
+        allowed = self.net_allowed()
+        wanted = {n for n in names if midiports.usable(n, allowed)}
+        net = midiports.net_status(allowed=allowed)
         # Neue dict-Fassung statt in-place aendern: info() liest self.ports aus anderen Threads.
         # Ohne Lock, weil close() auf den Callback-Thread des Ports warten kann (der das Lock will).
         ports = dict(self.ports)

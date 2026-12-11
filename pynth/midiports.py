@@ -22,6 +22,7 @@ NET_CLIENT = "rtpmidid"
 # anmelden ("Network"/"Network Export", Standard-Einstellung von rtpmidid).
 NET_CONTROL = ("Network", "Network Export")
 SEQ_CLIENTS = "/proc/asound/seq/clients"
+NET_PARAM = "looper.netmidi"                    # Schalter in der Web-UI (Looper, neben Sync)
 _NUM = re.compile(r"\s+\d+:\d+$")
 
 
@@ -36,12 +37,19 @@ def is_network(name: str) -> bool:
     return split(name)[0] == NET_CLIENT
 
 
-def usable(name: str) -> bool:
-    """Port, den pynth oeffnet (Eingang wie Ausgang)."""
+def net_allowed(values) -> bool:
+    """Schalter Netzwerk-MIDI (Regler-Werte): an, solange nicht ausdruecklich aus."""
+    return values.get(NET_PARAM, "on") != "off"
+
+
+def usable(name: str, net: bool = True) -> bool:
+    """Port, den pynth oeffnet (Eingang wie Ausgang). net=False: keine Netzwerk-Ports."""
     if any(name.startswith(i) for i in IGNORE_PORTS):
         return False
     client, port = split(name)
-    return not (client == NET_CLIENT and port in NET_CONTROL)
+    if client == NET_CLIENT:
+        return net and port not in NET_CONTROL
+    return True
 
 
 def label(name: str):
@@ -55,11 +63,12 @@ def labels(names) -> dict:
     return {n: label(n) for n in names}
 
 
-def net_status(path: str = SEQ_CLIENTS) -> dict:
-    """Laeuft rtpmidid (ALSA-Client vorhanden)? name = so heisst der Pi im Netz."""
+def net_status(path: str = SEQ_CLIENTS, allowed: bool = True) -> dict:
+    """Laeuft rtpmidid (ALSA-Client vorhanden)? name = so heisst der Pi im Netz,
+    allowed = Schalter in der Web-UI."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             on = f'"{NET_CLIENT}"' in f.read()
     except OSError:
         on = False
-    return {"on": on, "name": socket.gethostname() if on else ""}
+    return {"on": on, "name": socket.gethostname() if on else "", "allowed": allowed}

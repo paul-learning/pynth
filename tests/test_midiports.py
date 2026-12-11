@@ -32,7 +32,7 @@ def test_status_aus_alsa_clients(tmp_path):
     st = midiports.net_status(str(f))
     assert st["on"] and st["name"]
     f.write_text('Client  14 : "Midi Through" [Kernel Legacy]\n')
-    assert midiports.net_status(str(f)) == {"on": False, "name": ""}
+    assert midiports.net_status(str(f)) == {"on": False, "name": "", "allowed": True}
     assert midiports.net_status(str(tmp_path / "fehlt"))["on"] is False
 
 
@@ -78,3 +78,55 @@ def test_eingang_und_clock_ausgang_oeffnen_netzwerk_ports(tmp_path):
     mido.names = [USB]                                      # Mac trennt die Sitzung
     midi._scan(mido)
     assert list(midi.ports) == [USB] and mido.inputs[MAC].closed
+
+
+class Sink:
+    def __init__(self, name):
+        self.name, self.got, self.closed = name, [], False
+
+    def send(self, m):
+        self.got.append(m)
+
+    def close(self):
+        self.closed = True
+
+
+def test_schalter_aus_netzwerk_still_usb_weiter(tmp_path):
+    params = ParamStore()
+    assert params.values["looper.netmidi"] == "on"
+    eng = []
+
+    class Eng:
+        def note_on(self, n, v):
+            eng.append(n)
+
+    midi = MidiManager(Eng(), params.bus, MidiMap(params, tmp_path / "midi_map.json"))
+    midi.net_allowed = lambda: midiports.net_allowed(params.values)
+    mido = FakeMido([USB, MAC])
+    midi._scan(mido)
+    params.set("looper.netmidi", "off")
+
+    class Note:
+        type, channel, note, velocity = "note_on", 0, 60, 100
+
+        def dict(self):
+            return {"type": self.type, "channel": 0, "note": 60, "velocity": 100}
+
+    midi._on_message(Note(), MAC)           # noch offen, aber schon still
+    midi._on_message(Note(), USB)
+    assert eng == [60]
+    midi._scan(mido)                        # naechster Scan schliesst den Netzwerk-Port
+    assert list(midi.ports) == [USB] and mido.inputs[MAC].closed
+    assert midi.info()["net"]["allowed"] is False
+    # Clock: kein Ton mehr an den Netzwerk-Ausgang, auch bevor der Scan ihn schliesst
+    params.set("looper.sync", "send")
+    co = ClockOut(params, None, tmp_path / "midi_out.json")
+    co.ports = {USB: Sink(USB), MAC: Sink(MAC)}
+    co._msgs = {"clock": "c"}
+    co._send(["clock"])
+    assert co.ports[USB].got == ["c"] and co.ports[MAC].got == []
+    co.scan(FakeMido([USB, MAC]))
+    assert list(co.ports) == [USB]
+    params.set("looper.netmidi", "on")      # wieder an: Port kommt beim naechsten Scan
+    midi._scan(mido)
+    assert set(midi.ports) == {USB, MAC}
