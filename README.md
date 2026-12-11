@@ -338,39 +338,57 @@ Acht Drehgeber mit Taste und ein Schalter, direkt am Pi (Adresse `0x41`, am best
 I2C-Bus, siehe unten).
 Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
 
-* **Drehen**: verstellt den Regler, der in der aktiven Bank auf Knob 1–8 liegt (dieselbe
-  Belegung wie die MIDI-Knobs, siehe Knob-Bänke). Langsam gedreht immer fein: eine Raste = 0,5 %
-  des Bereichs. Schnell gedreht werden die Schritte bis zu 6-mal größer, so geht der ganze Weg
-  trotzdem in wenigen Umdrehungen. Auswahl-Regler und Stufen (Wellenform, Oktave, Takte):
-  eine Raste = eine Stufe. Die Live-Ansicht zeigt die Werte mit.
-* **Knopf 1–4 drücken**: Bank 1–4 wählen (wie die Pads), gleich beim Drücken.
-* **Looper**: Knopf 6 = Stop, Knopf 7 = Play, Knopf 8 = Record. **Knopf 5 gedrückt drehen**: links
-  einen Takt weniger, rechts einen mehr (eine Raste = ein Takt); der Regler auf Knob 5 bleibt dabei,
-  wie er ist. Nur gedreht (nicht gedrückt) verstellt Knob 5 wie die anderen seinen Regler.
-* **LEDs**: alle 9 LEDs (Knöpfe und Schalter) leuchten in der Farbe der Bank, die die Einheit gerade
-  steuert, dieselben Farben wie in der Web-UI. Gedimmt auf 20 % (WS2812 voll hell ziehen viel Strom
-  am 5-V-Pin). Geschrieben wird nur, wenn sich die Farbe ändert.
-* **Schalter = Ebene**: auf **1** (Schalter-LED grün) gilt alles oben (Bänke, Looper). Auf **0**
-  (Schalter-LED rot) liegen feste Spielhilfen auf den Knöpfen, unabhängig von den Bänken; die
-  Knopf-LEDs sind dann weiß, heller, wenn etwas eingeschaltet ist:
+Jeder Knopf kann dreierlei: **drehen**, **drücken** und **gedrückt drehen**, und das je nach
+Schalter auf zwei Seiten: **grün** (Schalter 1, zum Spielen) und **rot** (Schalter 0, Global, Arp,
+Presets). Jeder Regler liegt an genau einer Stelle (Issue #139, `LAYOUT` in `pynth/encoders.py`).
+Mit zwei Einheiten hat jede ihre eigene Belegung (Encoder 1, Encoder 2); mit nur einer hat sie die
+von Encoder 1.
 
-  | Knopf | Drehen | Drücken |
-  |---|---|---|
-  | 1 | Master-Lautstärke | alle Noten aus |
-  | 2 | Anzahl Stimmen (1–8) | Poly → Mono → Mono+Legato |
-  | 3 | Glide-Zeit | Glide aus/an (merkt sich die Zeit) |
-  | 4 | Arp-Muster | Arp aus → an → Hold |
-  | 5 | Transponieren (±12 Halbtöne) | zurück auf 0 |
-  | 6 | Arp-Teilung (1/4 … 1/16) | – |
-  | 7 | BPM | – |
-  | 8 | Click-Lautstärke | Click an/aus |
+* **Drehen**: langsam immer fein (eine Raste = 0,5 % des Bereichs), schnell gedreht bis zu 6-mal
+  größere Schritte. Auswahl-Regler und Stufen (Wellenform, Oktave): eine Raste = eine Stufe.
+* **Drücken**: „Standard“ = zurück auf den Standardwert, „an/aus“ = Regler auf 0 und wieder zurück
+  auf den letzten Wert. Auf Knöpfen mit „gedrückt drehen“ zählt das Drücken erst beim Loslassen
+  (und nur, wenn dazwischen nicht gedreht wurde), sonst sofort beim Drücken (Stop/Play/Rec, Panic).
 
-  Damit nichts doppelt liegt: diese Regler nicht zusätzlich auf eine Bank legen, die Bänke für den
-  Klang nutzen (Oszillatoren, Filter, Hüllkurve, LFO, Effekte). „Stimmen“ und „Transponieren“ sind
-  neue Regler (Bereich Stimmen); wie die anderen Spielhilfen gehören sie nicht zum Preset.
-* **Mehrere Einheiten** (Adresse per Register `0xFF` umstellbar, bis zu 4 = 32 Drehgeber):
-  `--encoders 0x41,0x42,...`. Die erste Einheit steuert die aktive Bank, jede weitere die
-  jeweils nächste Bank; mit 4 Einheiten liegen alle 32 Regler gleichzeitig unter den Fingern.
+**Encoder 1, grün: Oszillatoren + Hüllkurve + Looper**
+
+| Knopf | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| drehen | Osc 1 Mix | Osc 2 Mix | Verstimmung | Noise Mix | Attack | Decay | Sustain | Release |
+| gedrückt drehen | Osc 1 Welle | Osc 2 Welle | Osc 1 Oktave | Osc 2 Oktave | Takte −/+ | – | – | – |
+| drücken | Standard | Standard | Standard | Standard | – | Stop | Play | Rec |
+
+**Encoder 2, grün: Filter + LFO + Effekte**
+
+| Knopf | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| drehen | Cutoff | Resonanz | Env Amount | Drive | LFO Rate | LFO Tiefe | Delay Mix | Hall Mix |
+| gedrückt drehen | – | – | – | – | LFO Welle | LFO Ziel | Delay Zeit | Hall Größe |
+| drücken | Standard | Standard | Standard | Standard | Standard | LFO an/aus | Delay an/aus | Hall an/aus |
+
+**Encoder 1, rot: Global + Looper**
+
+| Knopf | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| drehen | Master | Stimmen | Glide | Transponieren | Pitchbend | BPM | Click Lautst. | Quantisierung |
+| drücken | Panic | Poly → Mono → Legato | Glide an/aus | auf 0 | Standard | Standard | Click an/aus | Standard |
+
+**Encoder 2, rot: Arp + Rest**
+
+| Knopf | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| drehen | Arp aus/an/Hold | Arp Muster | Arp Teilung | Arp Oktaven | Analog | Noise Farbe | Sync | Preset blättern |
+| drücken | Arp an/aus | Standard | Standard | Standard | Standard | Standard | – | Preset laden |
+
+* **LEDs**: grüne Seite in der Farbe des Encoders (Encoder 1 orange, Encoder 2 blau, Knopf 5–8
+  heller), Schalter-LED grün. Rote Seite: Knöpfe weiß, heller wenn etwas an ist, Schalter-LED rot.
+  Gedimmt auf 20 % (WS2812 voll hell ziehen viel Strom am 5-V-Pin).
+* **Encoder-Ansicht** (Live-Ansicht, „🎛 Encoder“): je Einheit eine Reihe mit 8 Kacheln in den
+  Farben der LEDs; Knopf gedrückt halten zeigt, was gedrückt drehen dort tut. Ohne Einheit zeigt
+  sie die aktive Knob-Bank. Die Knob-Bänke gelten nur noch für den MIDI-Controller.
+* **Busse**: jede Einheit an ihrem eigenen Bus, beide mit der Adresse `0x41` (kein Umstellen
+  nötig). Standard: Encoder 1 an Bus 3 (sonst Bus 1), Encoder 2 an Bus 4, wenn es ihn gibt. Selbst
+  festlegen: `--encoders 3:0x41,4:0x41` (Bus:Adresse, in der Reihenfolge Encoder 1, Encoder 2).
 * **Aus**: `--encoders off`. Ohne Einheit oder ohne I2C-Bus läuft pynth normal
   (nur ein Hinweis im Log). Die Einheit darf auch später eingesteckt werden.
 * **Einrichtung am Pi**: I2C an (`raspi-config`), in `/boot/firmware/config.txt`
@@ -393,7 +411,13 @@ Die Drehgeber sind relativ: sie springen nie, Abholen ist nicht nötig.
   dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=5,i2c_gpio_scl=6,i2c_gpio_delay_us=5
   ```
 
-  Kabel: SDA von Pin 3 auf **Pin 29 (GPIO 5)**, SCL von Pin 5 auf **Pin 31 (GPIO 6)**; 5V und GND
+  Encoder 2 kommt an Bus 4 auf **Pin 32 (GPIO 12, SDA)** und **Pin 33 (GPIO 13, SCL)**, 5V an Pin 4:
+
+  ```
+  dtoverlay=i2c-gpio,bus=4,i2c_gpio_sda=12,i2c_gpio_scl=13,i2c_gpio_delay_us=5
+  ```
+
+  Kabel Encoder 1: SDA von Pin 3 auf **Pin 29 (GPIO 5)**, SCL von Pin 5 auf **Pin 31 (GPIO 6)**; 5V und GND
   bleiben, wo sie sind. Die Pins stören weder den DAC (GPIO 2/3, 18–21) noch ein späteres SPI-Display
   (GPIO 8–11, 23–25). `i2c_gpio_delay_us=5` ergibt etwa 50 kHz wie bisher. Nach dem Neustart gibt es
   `/dev/i2c-3`, pynth nimmt ihn von selbst (sonst Bus 1; fest wählen mit `--i2c-bus`). Prüfen:
@@ -638,7 +662,7 @@ pynth/midiports.py MIDI-Portnamen: welche pynth öffnet, Anzeige, Netzwerk-MIDI 
 pynth/midimap.py  Direkt-Belegung CC -> Regler (midi_map.json) und deren Learn („L“)
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten, Controller-Learn
 pynth/ctrlconfig.py controller.json: Aufbau, Standardwerte, Laden
-pynth/encoders.py Drehgeber-Einheit am I2C-Bus (M5Stack 8-Encoder): Abfrage-Thread, Banken
+pynth/encoders.py Drehgeber-Einheiten (M5Stack 8-Encoder), je Einheit ein I2C-Bus: Abfrage-Thread, Belegung LAYOUT
 pynth/buttons.py  Tasten: neuer Druck oder Loslassen? (momentary/toggle)
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)

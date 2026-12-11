@@ -4,23 +4,53 @@
 // --- Live-Ansicht ---
 let liveBankShown = null;
 const liveTiles = {};   // pid -> [{v, bar, tile}]
-// Encoder-Ansicht: die 8 Knobs in einer Reihe wie an der Encoder-Einheit. Steht deren Schalter
-// auf 0 (Ebene global), zeigt sie die Regler der Ebene global; was dort liegt, sagt der Pi (enc).
-let enc = null;    // {online, layer: 'banks'|'global', knobs: [{id, press, on}]} oder null (keine Einheit)
+// Encoder-Ansicht: je Encoder-Einheit eine Reihe mit 8 Kacheln, so wie die Knöpfe liegen. Was auf
+// welcher Seite (Schalter grün/rot) liegt, sagt der Pi (enc); ohne Einheit zeigt sie die aktive Bank.
+let enc = null;    // {units: [{online, page, encoder, held, knobs: [{id, alt, press, on}], preset}]} oder null
 const encView = () => document.body.classList.contains('enc');
-const encGlobal = () => encView() && !!enc && enc.layer === 'global';
-const encIds = v => v && v.knobs ? v.knobs.map(k => k.id).join() : '';
+const encUnits = () => encView() && enc && enc.units ? enc.units.filter(u => u.online && u.knobs) : [];
+const encShape = () => JSON.stringify(encUnits().map(u => [u.page, u.encoder, u.held, u.knobs.map(k => k.id + k.alt)]));
 function setEnc(v) {
-  const was = encGlobal(), ids = encIds(enc);
+  const was = encShape();
   enc = v;
-  if (was !== encGlobal() || encGlobal() && ids !== encIds(enc)) buildLive();
-  else if (encGlobal()) refreshPress();
+  if (was !== encShape()) buildLive();
+  else refreshPress();
 }
 function refreshPress() {
+  const units = encUnits();
   document.querySelectorAll('#liveknobs .press').forEach(el => {
-    const k = enc.knobs[+el.dataset.k]; if (!k) return;
+    const u = units[+el.dataset.u], k = u && u.knobs[+el.dataset.k]; if (!k) return;
     el.textContent = '⏎ ' + tr(k.press); el.classList.toggle('on', !!k.on);
   });
+  document.querySelectorAll('#liveknobs .preset .v').forEach(el => {
+    const u = units[+el.dataset.u]; if (u) el.textContent = u.preset || '–';
+  });
+}
+function buildEnc(grid, lb) {   // Reihen der Encoder-Einheiten
+  const units = encUnits(), pages = [...new Set(units.map(u => u.page))];
+  lb.textContent = pages.map(pg => pg === 'red' ? tr('Seite rot') : tr('Seite grün')).join(' · ');
+  lb.style.color = pages.length === 1 && pages[0] === 'red' ? '#e8e8e8' : '';
+  grid.innerHTML = '';
+  units.forEach((u, ui) => {
+    u.knobs.forEach((k, i) => {
+      const alt = u.held === i && k.alt, id = alt ? k.alt : k.id;
+      let t;
+      if (id === '@preset') {   // Presets blättern: Name groß, Drücken lädt
+        t = document.createElement('div'); t.className = 'lk preset'; grid.appendChild(t);
+        t.innerHTML = `<div class="no"><span>E${u.encoder} K${i + 1}</span></div><div class="grp">${tr('Presets')}</div>`
+          + `<div class="nm">${tr('Preset wählen')}</div><div class="dz"><div class="v" data-u="${ui}"></div></div>`;
+      } else t = addTile(grid, id, i);
+      t.querySelector('.no span').textContent = `E${u.encoder} K${i + 1}`;
+      if (alt) t.querySelector('.no').insertAdjacentHTML('beforeend', `<span class="pk">${tr('gedrückt')}</span>`);
+      else if (k.alt && schema[k.alt]) t.insertAdjacentHTML('beforeend', `<div class="alt">⤵ ${esc(tr(schema[k.alt].label))}</div>`);
+      if (k.press && !alt) t.insertAdjacentHTML('beforeend', `<div class="press" data-u="${ui}" data-k="${i}"></div>`);
+      t.classList.toggle('red', u.page === 'red');
+      t.classList.toggle('gap', i === 4);
+      if (u.page !== 'red') t.style.setProperty('--bank', `var(--b${u.encoder - 1}${i >= 4 ? 'p' : ''})`);
+      if (alt) t.classList.add('hot');
+    });
+  });
+  refreshPress();
 }
 function addTile(grid, pid, i, pk) {
   const p = pid && schema[pid], t = document.createElement('div');
@@ -42,19 +72,11 @@ function addTile(grid, pid, i, pk) {
 function buildLive() {
   const grid = $('#liveknobs'), lb = $('#livebank');
   for (const k in liveTiles) delete liveTiles[k];
-  $('#live').classList.toggle('glob', encGlobal());
-  $('#livemsg').hidden = encGlobal() || !!ctrl;
-  if (encGlobal()) {   // Schalter auf 0: Ebene global (Lautstärke, Stimmen, Glide, Arp, ...)
-    lb.textContent = tr('Global');
-    grid.innerHTML = '';
-    enc.knobs.forEach((k, i) => {
-      const t = addTile(grid, k.id, i);
-      if (k.press) t.insertAdjacentHTML('beforeend', `<div class="press" data-k="${i}"></div>`);
-    });
-    refreshPress();
-    liveBankShown = null;
-    return;
-  }
+  const encOn = encUnits().length > 0;
+  if (!encOn) lb.style.color = '';
+  $('#live').classList.toggle('encmode', encOn);
+  $('#livemsg').hidden = encOn || !!ctrl;
+  if (encOn) { buildEnc(grid, lb); liveBankShown = null; return; }
   if (!ctrl) { grid.innerHTML = ''; return; }
   const bank = ctrl.banks[ctrl.bank];
   lb.textContent = `Bank ${ctrl.bank + 1}` + (bank.name ? ` · ${bank.name}` : '');

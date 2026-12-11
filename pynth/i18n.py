@@ -261,17 +261,19 @@ EN = {
     "Tonhöhe": "Pitch",
     "Modus": "Mode",
     "Transponieren": "Transpose",
-    # Encoder-Ansicht (live.js) und Ebene global (encoders.py)
-    "Global": "Global",
+    # Encoder-Ansicht (live.js) und Belegung (encoders.py)
+    "Seite grün": "Green page",
+    "Seite rot": "Red page",
+    "Presets": "Presets",
+    "Preset wählen": "Choose preset",
+    "gedrückt": "pressed",
+    "Laden": "Load",
+    "Arp an/aus": "Arp on/off",
     "🎛 Encoder": "🎛 Encoder",
-    "Encoder-Ansicht: die 8 Knobs in einer Reihe wie an der Encoder-Einheit. Steht deren Schalter auf 0, "
-    "zeigt sie die Ebene global": "Encoder view: the 8 knobs in one row like on the encoder unit. "
-    "With its switch at 0 it shows the global layer",
+    "Encoder-Ansicht: je Encoder eine Reihe mit 8 Kacheln wie an den Knöpfen, folgt dem Schalter (grüne/rote Seite). Knopf gedrückt halten zeigt, was gedrückt drehen tut":
+        "Encoder view: one row of 8 tiles per encoder, like the knobs; follows the switch (green/red page). Holding a knob shows what push+turn does",
     "⌨ Tastatur": "⌨ Keyboard",
     "Tastatur in der Live-Ansicht ein-/ausblenden": "Show/hide the keyboard in the live view",
-    "auf 0": "to 0",
-    "Glide an": "Glide on",
-    "Glide aus": "Glide off",
     "Muster": "Pattern",
     "Arp an": "Arp on",
     "Arp aus": "Arp off",

@@ -29,7 +29,7 @@ except RuntimeError as e:                    # fast.KernelMissing
 from . import app
 from .app import ROOT
 from .datadir import default_dir, prepare
-from .encoders import DEFAULT_ADDRESSES, parse_addresses
+from .encoders import parse_units
 from .engine import Engine
 from .leds import StatusLed
 from .params import ParamStore
@@ -81,11 +81,11 @@ def parse_args():
     ap.add_argument("--preset", default=None, help="Preset beim Start laden")
     ap.add_argument("--led", default=None,
                     help="Status-LED unter /sys/class/leds (Standard: ACT bzw. led0, 'off' = keine)")
-    ap.add_argument("--encoders", type=parse_addresses, default=DEFAULT_ADDRESSES, metavar="ADR",
-                    help="M5Stack 8-Encoder am I2C-Bus: Adresse(n), z.B. 0x41 oder 0x41,0x42 "
-                         "(Standard 0x41, 'off' = aus). Ohne Einheit laeuft pynth normal")
+    ap.add_argument("--encoders", type=parse_units, default=None, metavar="BUS:ADR",
+                    help="M5Stack 8-Encoder: Encoder 1, 2 als Bus:Adresse, z.B. 3:0x41,4:0x41 (Standard: "
+                         "Bus 3 bzw. 1 und Bus 4, wenn eingerichtet, je 0x41; 'off' = aus). Ohne Einheit laeuft pynth normal")
     ap.add_argument("--i2c-bus", type=int, default=None,
-                    help="I2C-Bus der Encoder (Standard: 3, wenn eingerichtet, sonst 1; siehe README)")
+                    help="I2C-Bus fuer Encoder ohne Bus in --encoders (Standard: 3, wenn eingerichtet, sonst 1)")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args()
 

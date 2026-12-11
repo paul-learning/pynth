@@ -127,10 +127,19 @@ def test_held_keyboard_note_is_released_when_window_loses_focus(running):
     assert on and off == on, notes
 
 
-def test_encoder_view_one_row_follows_switch_and_keyboard_toggle(running):
-    """Live-Ansicht: Encoder-Ansicht (8 Kacheln in einer Reihe), Schalter 0 = Ebene global, Tastatur an/aus."""
+def test_encoder_view_rows_follow_units_and_keyboard_toggle(running, tmp_path):
+    """Live-Ansicht: Encoder-Ansicht (ohne Einheit: Bank in einer Reihe; mit Einheiten: je Encoder eine
+    Reihe nach encoders.LAYOUT, gehaltener Knopf zeigt "gedrueckt drehen"), Tastatur an/aus."""
     sync_api = pytest.importorskip("playwright.sync_api")
-    from pynth.encoders import GLOBAL_LAYER
+    from pynth.controller import Controller
+    from pynth.encoders import EncoderBinding, Unit
+    from pynth.params import ParamStore
+    b = EncoderBinding(Controller(ParamStore(), tmp_path / "c.json"))
+    e1, e2 = Unit(0x41, 0, 3), Unit(0x41, 1, 4)
+    b(e1, ("switch", 1))
+    b(e2, ("switch", 0))
+    b(e1, ("press", 0))                                                      # Knopf 1 gehalten
+    view = {"units": [{"online": True, **b.view(e1)}, {"online": True, **b.view(e2)}]}
     _, base = running
     errors = []
     with sync_api.sync_playwright() as pw:
@@ -148,12 +157,13 @@ def test_encoder_view_one_row_follows_switch_and_keyboard_toggle(running):
         page.click("#encbtn")
         tops = page.eval_on_selector_all("#liveknobs .lk", "ts => ts.map(t => t.getBoundingClientRect().top)")
         assert len(tops) == 8 and len(set(tops)) == 1                       # eine Reihe
-        knobs = [{"id": pid, "press": "Panic" if i == 0 else None, "on": False}
-                 for i, (pid, _) in enumerate(GLOBAL_LAYER)]
-        page.evaluate("k => setEnc({online: true, layer: 'global', knobs: k})", knobs)
-        assert page.inner_text("#livebank") in ("Global", "GLOBAL")
-        assert page.eval_on_selector_all("#liveknobs .press", "e => e.length") == 1
-        page.evaluate("setEnc({online: true, layer: 'banks'})")
+        page.evaluate("v => setEnc(v)", view)
+        tops = page.eval_on_selector_all("#liveknobs .lk", "ts => ts.map(t => t.getBoundingClientRect().top)")
+        assert len(tops) == 16 and len(set(tops)) == 2                      # zwei Reihen
+        names = page.eval_on_selector_all("#liveknobs .lk .nm", "e => e.map(x => x.textContent)")
+        assert names[0] == "Waveform" and names[15] in ("Choose preset", "Preset wählen")   # gehalten: Welle
+        assert page.eval_on_selector_all("#liveknobs .lk.red", "e => e.length") == 8
+        page.evaluate("setEnc({units: [{online: false}]})")
         assert page.inner_text("#livebank").lower().startswith("bank")
         page.click("#kbbtn")
         assert not page.is_visible("#kbwrap")
