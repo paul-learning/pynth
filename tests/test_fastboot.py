@@ -61,7 +61,7 @@ def test_fastboot_aendert_und_undo_stellt_wieder_her(tmp_path):
     assert not (root / "etc/cloud/cloud-init.disabled").exists()
     assert sorted(p.name for p in units.iterdir()) == [
         "NetworkManager-wait-online.service", "bluetooth.service", "man-db.timer"]
-    assert (root / "boot/firmware/config.txt").read_text() == CONFIG + "\n"   # nur die Leerzeile davor bleibt
+    assert (root / "boot/firmware/config.txt").read_text() == CONFIG
     assert (root / "boot/firmware/cmdline.txt").read_text() == CMDLINE
     assert not (root / "var/lib/pynth-fastboot").exists()
 
@@ -83,3 +83,23 @@ def test_fastboot_ohne_ja_bricht_ab(tmp_path):
     r = subprocess.run(["bash", str(SCRIPT)], env=env, input="n\n", capture_output=True, text=True, timeout=30)
     assert r.returncode == 1 and "Abgebrochen" in r.stdout
     assert (root / "boot/firmware/config.txt").read_text() == CONFIG
+
+
+def test_fastboot_undo_laesst_spaetere_zeilen_und_kaputten_block_in_ruhe(tmp_path):
+    root, units, bin_ = make_root(tmp_path)
+    cfg = root / "boot/firmware/config.txt"
+    run(root, bin_, "--yes")
+    assert (root / "boot/firmware/config.txt.vor-fastboot").read_text() == CONFIG     # Sicherung auf FAT
+    assert (root / "boot/firmware/cmdline.txt.vor-fastboot").read_text() == CMDLINE
+    cfg.write_text(cfg.read_text() + "dtoverlay=i2c-gpio,bus=3\n")    # spaeter von Hand angehaengt
+    run(root, bin_, "--undo")
+    assert cfg.read_text() == CONFIG + "dtoverlay=i2c-gpio,bus=3\n"
+    assert not (root / "boot/firmware/config.txt.vor-fastboot").exists()
+
+    run(root, bin_, "--yes")
+    text = cfg.read_text().replace("# pynth-fastboot: Ende\n", "") + "dtoverlay=hifiberry-dacplus\n"
+    cfg.write_text(text)                                               # Ende-Zeile von Hand geloescht
+    r = run(root, bin_, "--undo")
+    assert "unvollstaendig" in r.stdout
+    assert cfg.read_text() == text                                     # nichts bis zum Dateiende geloescht
+    assert (root / "boot/firmware/config.txt.vor-fastboot").exists()
