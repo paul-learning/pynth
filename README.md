@@ -179,7 +179,8 @@ Kanalzahl (4i4: 4), liegt das Signal auf allen Ausgängen.
 ALSA-Puffer (`low`), die eingebaute Kopfhörer-Buchse, HDMI und der Systemstandard wie bisher mit
 `high`; der Block ist immer 512 Samples (256 waren auf dem Pi zu knapp). Kommen mit `low` mehr als
 5 Underruns pro Minute (Knackser), schaltet pynth die Karte bis zum nächsten Start selbst auf `high`
-(kurz still, steht im Log). Block und Latenz stehen unter **System** in der Diagnose. Knackst es
+(kurz still, steht im Log). In der ersten Minute nach dem Start zählt das nicht: da bootet der Pi
+oft noch, und ein paar Knackser dabei sollen nicht bis zum Neustart die Latenz verdoppeln. Block und Latenz stehen unter **System** in der Diagnose. Knackst es
 trotzdem: `vcgencmd get_throttled` prüfen (alles außer `0x0` heißt Unterspannung oder gedrosselte
 CPU, dann hilft nur ein stärkeres Netzteil).
 
