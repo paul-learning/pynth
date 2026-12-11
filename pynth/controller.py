@@ -65,7 +65,7 @@ class Controller:
         self._press = ButtonPress()                          # Weiter-/Looper-Tasten: neuer Druck? (buttons.py)
         self._learn_t = 0.0
         self.on_learned = None                               # Callback(spec): z.B. alte Direkt-Belegung loeschen
-        self._enc: dict = {}                                 # Drehgeber: (bank, knob) -> (pid, x, Wert, Rest)
+        self._enc: dict = {}                                 # Drehgeber: pid -> (pid, x, Wert, Rest)
         self.on_transport = None                             # Callback(eins aus TRANSPORT): Looper
         self._load()
 
@@ -423,23 +423,14 @@ class Controller:
 
     # ----------------------------- Drehgeber (encoders.py) -----------------------------
     @_locked
-    def nudge(self, bank: int, knob: int, detents: float, accel: float = 1.0):
-        """Relativer Drehgeber: Regler auf Knob `knob` in Bank `bank` um `detents` Rasten verstellen.
+    def nudge_param(self, pid: str, detents: float, accel: float = 1.0):
+        """Relativer Drehgeber (encoders.py): Regler `pid` um `detents` Rasten verstellen.
         Auswahl-Regler und grobe Stufen (z.B. Oktave): eine Raste = eine Stufe. Sonst ganzer Bereich
         in ENC_DETENTS_FULL Rasten, accel (schnell gedreht, encoders.accel) macht die Schritte groesser.
-        Bruchteile werden gesammelt, damit auch
-        langsames Drehen ankommt. Springt nie, darum kein Abholen noetig."""
-        if not (0 <= bank < N_PADS and 0 <= knob < N_KNOBS):
-            return
-        pid = self.config["banks"][bank]["params"][knob]
-        if pid:
-            self._nudge(pid, (bank, knob), detents, accel)
-
-    @_locked
-    def nudge_param(self, pid: str, detents: float, accel: float = 1.0):
-        """Wie nudge, aber fuer einen festen Regler (Encoder-Ebene "global")."""
+        Bruchteile werden gesammelt, damit auch langsames Drehen ankommt. Springt nie, darum kein
+        Abholen noetig."""
         if pid in self.params.params:
-            self._nudge(pid, ("param", pid), detents, accel)
+            self._nudge(pid, pid, detents, accel)
 
     def _nudge(self, pid: str, key, detents: float, accel: float):
         p = self.params.params[pid]

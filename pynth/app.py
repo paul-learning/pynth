@@ -176,7 +176,7 @@ def build(args) -> App:
         app.clock_out = ClockOut(params, engine, data / "midi_out.json",
                                  publish=lambda info: bus.publish(events.MIDIOUT, info),
                                  latency=lambda: audio_info.get("latency_ms", 0) / 1000.0)
-    app.encoders = build_encoders(args, controller, panic=engine.panic,
+    app.encoders = build_encoders(args, controller, panic=engine.panic, presets=presets, params=params,
                                   on_view=lambda v: bus.publish(events.ENCODERS, v))
     app.recorder = Recorder(data / "recordings", args.samplerate,
                             publish=lambda info: bus.publish(events.RECORDER, info),
@@ -184,19 +184,19 @@ def build(args) -> App:
     return app
 
 
-def build_encoders(args, controller, panic=None, on_view=None):
-    """Drehgeber-Einheiten am I2C-Bus (M5Stack 8-Encoder). None, wenn keine gewuenscht oder kein Bus."""
+def build_encoders(args, controller, panic=None, on_view=None, presets=None, params=None):
+    """Drehgeber-Einheiten am I2C-Bus (M5Stack 8-Encoder). None, wenn keine gewuenscht oder kein Bus.
+    Standard: Encoder 1 an Bus 3 (sonst 1), Encoder 2 an Bus 4, wenn eingerichtet (encoders.auto_units)."""
     from . import encoders
-    from .ctrlconfig import N_PADS
-    addrs = getattr(args, "encoders", encoders.DEFAULT_ADDRESSES)     # schon geprueft (__main__)
-    bus = getattr(args, "i2c_bus", None)
-    if bus is None:
-        bus = encoders.auto_bus()
-    if not addrs or not encoders.available(bus):
+    units = encoders.resolve_units(getattr(args, "encoders", None), getattr(args, "i2c_bus", None))
+    units = tuple(u for u in units if encoders.available(u[0]))
+    if not units:
         return None
-    return encoders.EncoderPoller(addrs, encoders.EncoderBinding(controller, N_PADS, panic=panic),
-                                  bus_factory=lambda: encoders.I2C(bus, fast=bus == encoders.OWN_BUS),
-                                  on_view=on_view)
+    binding = encoders.EncoderBinding(
+        controller, panic=panic,
+        presets=presets.list if presets else None,
+        load_preset=(lambda name: params.load_flat(presets.load(name), name)) if presets and params else None)
+    return encoders.EncoderPoller(units, binding, on_view=on_view)
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,

@@ -1,16 +1,10 @@
 """Drehgeber am I2C-Bus: M5Stack 8-Encoder Unit (U153, STM32), 8 Encoder mit Taste + 1 Schalter.
 
-Belegung (siehe README "Encoder-Einheit"):
-  Drehen            Regler der Bank aendern (relativ, springt nie, fein; schnell drehen = groessere Schritte)
-  Knopf 1-4 druecken Bank 1-4 waehlen (wie die Pads), sofort beim Druecken
-  Knopf 6/7/8        Looper Stop / Play / Record
-  Knopf 5 gedrueckt drehen  Looper-Takte -/+ (eine Raste = ein Takt), der Regler auf Knob 5 bleibt
-  LEDs              leuchten in der Farbe der Bank, die die Einheit gerade steuert
-  Schalter auf 1    Ebene Baenke (alles oben), Schalter-LED gruen
-  Schalter auf 0    Ebene global (GLOBAL_LAYER: Lautstaerke, Stimmen, Glide, Arp, Transponieren, BPM,
-                    Click), Schalter-LED rot, Knopf-LEDs weiss (hell = eingeschaltet)
-  Mehrere Einheiten (Adresse per Register 0xFF umstellbar): die erste steuert die aktive Bank,
-  jede weitere die jeweils naechste Bank (4 Einheiten = alle 32 Regler gleichzeitig).
+Belegung: LAYOUT unten (Issue #139, README "Encoder-Einheit"). Schalter auf 1 = gruene Seite (zum
+Spielen), auf 0 = rote Seite (Global, Arp, Presets). Jeder Knopf: drehen, druecken, gedrueckt drehen.
+Jeder Regler liegt an genau einer Stelle. Encoder 1 und 2 haben verschiedene Belegungen; ist nur einer
+da, hat er die von Encoder 1. Jede Einheit haengt an ihrem eigenen Bus (Standard: Encoder 1 Bus 3,
+Encoder 2 Bus 4, je Adresse 0x41), so bleibt Bus 1 allein fuer den DAC.
 
 Register (vom Pi aus getestet): Zaehler 0x00 + 4*i (int32, little endian, mit Vorzeichen,
 2 Schritte pro Raste), Tasten 0x50 + i (1 Byte), Schalter 0x60 (1 Byte). LEDs (laut M5Stack-
@@ -20,12 +14,12 @@ Die Einheit ist empfindlich: schnelle Lesezugriffe hintereinander und SMBus-Bloc
 Timeouts, nach vielen Timeouts haengt sie bis zum Aus- und Einstecken. Darum lesen wir immer
 "Register schreiben, kurz warten, lesen" als zwei getrennte Zugriffe (i2c_rdwr), mit Pausen
 dazwischen, und warten nach einem Fehler immer laenger (bis BACKOFF_MAX). Auf Bus 1 (Hardware-I2C,
-50 kHz per dtparam=i2c_arm_baudrate=50000) braucht es lange Pausen (SLOW). Auf dem eigenen Bus
-(OWN_BUS, i2c-gpio) gehen kurze Pausen (FAST, eine Runde ~0,1 s statt ~0,4 s); gibt es dort einen
+50 kHz per dtparam=i2c_arm_baudrate=50000) braucht es lange Pausen (SLOW). Auf eigenen Bussen
+(OWN_BUS, SECOND_BUS, i2c-gpio) gehen kurze Pausen (FAST, eine Runde ~0,1 s statt ~0,4 s); gibt es dort einen
 Fehler, bleibt es bis zum Neustart bei SLOW. Der DAC (0x4C) an Bus 1 wird nie angesprochen.
 
-Alles laeuft im eigenen Thread "encoders", nie im Audio-Thread. Fehlt /dev/i2c-1 (oder das
-Recht darauf) oder die Einheit, laeuft pynth normal weiter (nur ein Log-Hinweis).
+Alles laeuft im eigenen Thread "encoders", nie im Audio-Thread. Fehlt der Bus (oder das Recht
+darauf) oder die Einheit, laeuft pynth normal weiter (nur ein Log-Hinweis).
 """
 from __future__ import annotations
 
@@ -67,23 +61,47 @@ BACKOFF_MAX = 30.0
 DEFAULT_BUS = 1
 OWN_BUS = 3                 # eigener Bus nur fuer die Encoder (i2c-gpio, README): geht vor, wenn es ihn gibt
 I2C_SLAVE = 0x0703          # linux/i2c-dev.h: Adresse fuer read/write waehlen
-DEFAULT_ADDRESSES = (0x41,)
+DEFAULT_ADDRESS = 0x41
+SECOND_BUS = 4              # eigener Bus fuer Encoder 2 (i2c-gpio auf GPIO12/13, README)
 
 
-def parse_addresses(text: str | None) -> tuple[int, ...]:
-    """'0x41' oder '0x41,0x42' -> (0x41, 0x42); 'off'/'' -> (). Ungueltiges: ValueError."""
+def parse_units(text: str | None) -> tuple | None:
+    """Encoder-Einheiten als (Bus, Adresse). '3:0x41,4:0x41' -> ((3, 0x41), (4, 0x41));
+    ohne Bus ('0x41,0x42') -> (None, Adresse): Bus aus --i2c-bus bzw. automatisch.
+    None (nichts angegeben) = automatisch (auto_units); 'off'/'' -> (). Ungueltiges: ValueError."""
     if text is None:
-        return DEFAULT_ADDRESSES
+        return None
     text = text.strip().lower()
     if text in ("", "off", "aus", "none", "0"):
         return ()
     out = []
     for part in text.split(","):
-        a = int(part.strip(), 0)
+        bus, _, adr = part.strip().rpartition(":")
+        a = int(adr.strip(), 0)
         if not 0x08 <= a <= 0x77:
             raise ValueError(f"I2C-Adresse ausserhalb 0x08-0x77: {part}")
-        out.append(a)
+        b = int(bus) if bus.strip() else None
+        if b is not None and b < 0:
+            raise ValueError(f"I2C-Bus ungueltig: {part}")
+        out.append((b, a))
     return tuple(out)
+
+
+def auto_units(exists=os.path.exists) -> tuple:
+    """Ohne --encoders: Encoder 1 an Bus 3 (sonst Bus 1), Encoder 2 an Bus 4, wenn eingerichtet.
+    Je Bus eine Einheit mit 0x41: die Adresse muss nicht umgestellt werden."""
+    units = [(auto_bus(exists), DEFAULT_ADDRESS)]
+    if exists(f"/dev/i2c-{SECOND_BUS}"):
+        units.append((SECOND_BUS, DEFAULT_ADDRESS))
+    return tuple(units)
+
+
+def resolve_units(units, bus: int | None = None, exists=os.path.exists) -> tuple:
+    """--encoders/--i2c-bus -> ((Bus, Adresse), ...): fehlender Bus = --i2c-bus bzw. auto_bus()."""
+    if units is None:
+        units = auto_units(exists) if bus is None else ((bus, DEFAULT_ADDRESS),)
+    default = bus if bus is not None else auto_bus(exists)
+    return tuple((b if b is not None else default, a) for b, a in units)
 
 
 def wrap32(d: int) -> int:
@@ -149,7 +167,8 @@ class I2C:
 class Unit:
     """Eine Einheit: letzter Zustand, um aus Rohwerten Ereignisse zu machen (ohne I/O, testbar)."""
     address: int
-    index: int = 0                               # 0 = erste Einheit (aktive Bank), 1 = naechste, ...
+    index: int = 0                               # 0 = Encoder 1, 1 = Encoder 2 (Belegung LAYOUT)
+    bus: int = DEFAULT_BUS
     counters: list | None = None                 # None = nach Start/Fehler neu einlesen, nichts melden
     released: int | None = None                  # Tasten-Ruhewert (beim ersten Lesen bestimmt)
     buttons: list = field(default_factory=lambda: [False] * N_ENC)
@@ -166,9 +185,9 @@ class Unit:
         self.buttons = [False] * N_ENC
 
     def update(self, counters: list[int], buttons: bytes, switch: int) -> list[tuple]:
-        """Rohwerte -> Ereignisse ("turn", knob, counts, gedrueckt) / ("press", knob) / ("switch", value).
-        "press" kommt sofort beim Druecken: ein kurzer Tipper geht so nicht verloren, und ein
-        Wackeln am Knopf beim Druecken verhindert ihn nicht."""
+        """Rohwerte -> Ereignisse ("turn", knob, counts, gedrueckt) / ("press", knob) / ("release", knob)
+        / ("switch", value). "press" kommt sofort beim Druecken: ein kurzer Tipper geht so nicht
+        verloren, und ein Wackeln am Knopf beim Druecken verhindert ihn nicht."""
         ev: list[tuple] = []
         if self.released is None:                # Ruhewert: was die meisten Tasten gerade zeigen
             self.released = max(set(buttons), key=list(buttons).count)
@@ -182,6 +201,8 @@ class Unit:
                 ev.append(("turn", k, d, pressed[k]))
             if pressed[k] and not self.buttons[k]:
                 ev.append(("press", k))
+            elif self.buttons[k] and not pressed[k]:
+                ev.append(("release", k))
         if switch != self.switch:
             ev.append(("switch", switch))
         self.counters, self.buttons, self.switch = list(counters), pressed, switch
@@ -191,27 +212,37 @@ class Unit:
 class EncoderPoller:
     """Fragt alle Einheiten nacheinander ab (Thread "encoders") und ruft on_event(unit, event)."""
 
-    def __init__(self, addresses, on_event, bus_factory=None, clock=time.monotonic, sleep=time.sleep,
+    def __init__(self, units, on_event, bus_factory=None, clock=time.monotonic, sleep=time.sleep,
                  on_view=None):
-        self.units = [Unit(a, i) for i, a in enumerate(addresses)]
+        """units: ((Bus, Adresse), ...) in Reihenfolge Encoder 1, 2, ...; bus_factory(bus) -> I2C."""
+        self.units = [Unit(a, i, b) for i, (b, a) in enumerate(units)]
         self.on_event = on_event
         self.leds = getattr(on_event, "leds", None)    # leds(unit) -> [(r, g, b)] * N_LEDS
         self.on_view = on_view                         # on_view(view()): Web-UI (Encoder-Ansicht)
         self._view: dict | None = None
-        self._bus_factory = bus_factory or I2C
-        self._bus = None
+        self._bus_factory = bus_factory or (lambda bus: I2C(bus, fast=bus != DEFAULT_BUS))
+        self._buses: dict = {}                         # Bus -> I2C (beim ersten Zugriff geoeffnet)
         self.clock, self.sleep = clock, sleep
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def info(self) -> list[dict]:
-        return [{"address": f"0x{u.address:02x}", "online": u.online} for u in self.units]
+        return [{"bus": u.bus, "address": f"0x{u.address:02x}", "online": u.online} for u in self.units]
+
+    def _bus(self, u: Unit):
+        b = self._buses.get(u.bus)
+        if b is None:
+            b = self._buses[u.bus] = self._bus_factory(u.bus)     # OSError: wie ein Lesefehler
+        return b
+
+    def _name(self, u: Unit) -> str:
+        return f"Encoder {u.index + 1} (Bus {u.bus}, 0x{u.address:02x})"
 
     # ----------------------------- Lesen -----------------------------
     def _read(self, u: Unit) -> tuple[list[int], bytes, int]:
         """Einzeln, wie am Pi getestet (je Zaehler 4 Byte, je Taste 1 Byte). Lesen am Stueck
         (32 Byte) laeuft in einen Timeout und kann die Einheit bis zum Aus-/Einstecken aufhaengen."""
-        b = self._bus
+        b = self._bus(u)
         counters = [int.from_bytes(b.read(u.address, REG_COUNTER + 4 * k, 4), "little", signed=True)
                     for k in range(N_ENC)]
         buttons = bytes(b.read(u.address, REG_BUTTON + k, 1)[0] for k in range(N_ENC))
@@ -227,24 +258,22 @@ class EncoderPoller:
             raw = self._read(u)
             self._write_leds(u)
         except OSError as e:
-            slower = getattr(self._bus, "slow_down", None)
+            slower = getattr(self._buses.get(u.bus), "slow_down", None)
             if slower and slower():
-                log.info("Encoder 0x%02x: Fehler mit kurzen Pausen (%s), lese ab jetzt langsamer", u.address, e)
+                log.info("%s: Fehler mit kurzen Pausen (%s), lese ab jetzt langsamer", self._name(u), e)
             u.failures += 1
             u.reset()
             wait = min(BACKOFF_MAX, BACKOFF_START * 2 ** min(u.failures - 1, 10))
             u.retry_at = now + wait
             if u.online:
-                log.warning("Encoder 0x%02x antwortet nicht mehr (%s), neuer Versuch in %.1f s",
-                            u.address, e, wait)
+                log.warning("%s antwortet nicht mehr (%s), neuer Versuch in %.1f s", self._name(u), e, wait)
             elif u.failures == 1:
-                log.info("Encoder 0x%02x nicht gefunden (%s), versuche es weiter. Haengt die Einheit "
-                         "(Timeouts), hilft Aus- und Einstecken", u.address, e)
+                log.info("%s nicht gefunden (%s), versuche es weiter. Haengt die Einheit "
+                         "(Timeouts), hilft Aus- und Einstecken", self._name(u), e)
             u.online = False
             return
         if not u.online:
-            log.info("Encoder 0x%02x verbunden (Bank %s)", u.address,
-                     "aktiv" if u.index == 0 else f"aktiv + {u.index}")
+            log.info("%s verbunden", self._name(u))
         u.online, u.failures = True, 0
         for ev in u.update(*raw):
             try:
@@ -259,7 +288,7 @@ class EncoderPoller:
         want = list(self.leds(u))
         for i, c in enumerate(want):
             if u.leds is None or u.leds[i] != c:
-                self._bus.write(u.address, REG_RGB + 3 * i, bytes(c))
+                self._bus(u).write(u.address, REG_RGB + 3 * i, bytes(c))
                 if u.leds is not None:
                     u.leds[i] = c
         u.leds = want
@@ -271,16 +300,18 @@ class EncoderPoller:
 
     # ----------------------------- Web-UI -----------------------------
     def view(self) -> dict:
-        """Was die Encoder-Ansicht zeigt: Ebene der ersten Einheit (Schalter) und die Ebene global."""
+        """Was die Encoder-Ansicht zeigt: je Einheit Seite (Schalter), Belegung, gehaltener Knopf."""
         if self._view is not None:
             return self._view
         return self._make_view()
 
     def _make_view(self) -> dict:
-        u = self.units[0]
-        layer = getattr(self.on_event, "view", None)
-        v = layer(u) if layer and u.online else {"layer": "banks"}
-        return {"online": u.online, **v}
+        page = getattr(self.on_event, "view", None)
+        units = []
+        for u in self.units:
+            v = page(u) if page and u.online else {}
+            units.append({"online": u.online, **v})
+        return {"units": units}
 
     def _report(self):
         """Ebene oder Anzeige geaendert: an die Web-UI melden (nur bei Aenderung)."""
@@ -298,11 +329,6 @@ class EncoderPoller:
     # ----------------------------- Thread -----------------------------
     def _run(self):
         try:
-            self._bus = self._bus_factory()
-        except OSError as e:
-            log.info("Encoder aus: I2C nicht verfuegbar (%s)", e)
-            return
-        try:
             while not self._stop.is_set():
                 self.poll_once()
                 if not any(u.online for u in self.units):   # nichts da: nicht im Kreis drehen
@@ -311,7 +337,8 @@ class EncoderPoller:
                 else:
                     self._stop.wait(POLL_GAP)
         finally:
-            self._bus.close()
+            for b in self._buses.values():
+                b.close()
 
     def start(self):
         if self.units and self._thread is None:
@@ -330,9 +357,9 @@ def auto_bus(exists=os.path.exists) -> int:
     return OWN_BUS if exists(f"/dev/i2c-{OWN_BUS}") else DEFAULT_BUS
 
 
-def available(bus: int = DEFAULT_BUS) -> bool:
+def available(bus: int = DEFAULT_BUS, exists=os.path.exists) -> bool:
     """Gibt es den I2C-Bus? (Am Laptop / in CI nicht: dann gar keinen Thread starten.)"""
-    return os.path.exists(f"/dev/i2c-{bus}")
+    return exists(f"/dev/i2c-{bus}")
 
 
 ACCEL_MAX = 6               # schnell gedreht: hoechstens so viel groessere Schritte
@@ -344,28 +371,67 @@ def accel(detents: float) -> float:
     return max(1.0, min(ACCEL_MAX, abs(detents) - 1))
 
 
-BARS_KNOB = 4                                     # Knopf 5 gedrueckt drehen: Looper-Takte
-PRESS_TRANSPORT = {5: "stop", 6: "play", 7: "record"}   # Knopf 6/7/8 (ctrlconfig.TRANSPORT)
-
-# Ebene "global" (Schalter auf 0): feste Spielhilfen statt der Baenke. Je Knopf (Drehen, Druecken).
-GLOBAL_LAYER = (
-    ("master.volume", "panic"),              # 1 Lautstaerke / alle Noten aus
-    ("voice.count", "voice_mode"),           # 2 Stimmen / Poly -> Mono -> Mono+Legato
-    ("glide.time", "glide"),                 # 3 Glide-Zeit / Glide an-aus
-    ("arp.mode", "arp"),                     # 4 Arp-Muster / Arp aus -> an -> Hold
-    ("voice.transpose", "transpose_reset"),  # 5 Transponieren / zurueck auf 0
-    ("arp.rate", None),                      # 6 Arp-Teilung
-    ("looper.bpm", None),                    # 7 BPM
-    ("looper.click_level", "click"),         # 8 Click-Lautstaerke / Click an-aus
-)
-VOICE_MODES = (("poly", "off"), ("mono", "off"), ("mono", "on"))     # (voice.mode, voice.legato)
-ARP_STATES = ("off", "on", "hold")
-GLIDE_DEFAULT = 0.1         # Glide wieder an ohne vorherige Zeit
-GLOBAL_DIM, GLOBAL_ON = 0.06, 0.35      # Ebene global: Knopf-LED weiss, heller wenn etwas an ist
-GLOBAL_LABELS = {          # Drucken auf der Ebene global, fuer die Web-UI (deutsch, Browser uebersetzt)
-    "panic": "Panic", "transpose_reset": "auf 0",
+# ----------------------------- Belegung (#139) -----------------------------
+# Je Seite (Schalter 1 = gruen, 0 = rot) und Einheit 8 Knoepfe: (drehen, druecken, gedrueckt drehen).
+# drehen/gedrueckt drehen: Regler-ID, BARS (Looper-Takte +/-) oder PRESET (Presets blaettern) oder None.
+# druecken: DEFAULT (zurueck auf den Standardwert), TOGGLE (Regler aus/an, merkt sich den Wert),
+# Looper "stop"/"play"/"record", "panic", "voice_mode", "arp", "click", "preset_load" oder None.
+# Knoepfe mit "gedrueckt drehen" loesen druecken erst beim Loslassen aus (ohne Drehen dazwischen),
+# alle anderen sofort beim Druecken.
+BARS, PRESET = "@bars", "@preset"
+DEFAULT, TOGGLE = "default", "toggle"
+PAGES = ("red", "green")                          # Schalter 0 / 1
+LAYOUT = {
+    "green": (
+        (   # Encoder 1: Oszillatoren + Huellkurve + Looper
+            ("mix.osc1", DEFAULT, "osc1.wave"),
+            ("mix.osc2", DEFAULT, "osc2.wave"),
+            ("osc2.detune", DEFAULT, "osc1.octave"),
+            ("mix.noise", DEFAULT, "osc2.octave"),
+            ("env.attack", None, BARS),
+            ("env.decay", "stop", None),
+            ("env.sustain", "play", None),
+            ("env.release", "record", None),
+        ),
+        (   # Encoder 2: Filter + LFO + Effekte
+            ("filter.cutoff", DEFAULT, None),
+            ("filter.resonance", DEFAULT, None),
+            ("filter.env_amount", DEFAULT, None),
+            ("filter.drive", DEFAULT, None),
+            ("lfo.rate", DEFAULT, "lfo.wave"),
+            ("lfo.depth", TOGGLE, "lfo.target"),
+            ("fx.delay", TOGGLE, "fx.delay_time"),
+            ("fx.reverb_mix", TOGGLE, "fx.reverb_size"),
+        ),
+    ),
+    "red": (
+        (   # Encoder 1: Global + Looper
+            ("master.volume", "panic", None),
+            ("voice.count", "voice_mode", None),
+            ("glide.time", TOGGLE, None),
+            ("voice.transpose", DEFAULT, None),
+            ("bend.range", DEFAULT, None),
+            ("looper.bpm", DEFAULT, None),
+            ("looper.click_level", "click", None),
+            ("looper.quantize", DEFAULT, None),
+        ),
+        (   # Encoder 2: Arp + Rest
+            ("arp.on", "arp", None),
+            ("arp.mode", DEFAULT, None),
+            ("arp.rate", DEFAULT, None),
+            ("arp.octaves", DEFAULT, None),
+            ("fx.analog", DEFAULT, None),
+            ("noise.type", DEFAULT, None),
+            ("looper.sync", None, None),
+            (PRESET, "preset_load", None),
+        ),
+    ),
 }
-SWITCH_GLOBAL, SWITCH_BANKS = "#ff0000", "#00ff00"   # Schalter-LED: rot = global (0), gruen = Baenke (1)
+VOICE_MODES = (("poly", "off"), ("mono", "off"), ("mono", "on"))     # (voice.mode, voice.legato)
+TRANSPORT_LABELS = {"stop": "■ Stop", "play": "▶ Play", "record": "● Rec"}
+UNIT_COLORS = BANK_COLORS[:2]           # gruene Seite: Encoder 1 orange, Encoder 2 blau (Knopf 5-8 heller)
+RED_DIM, RED_ON = 0.06, 0.35            # rote Seite: Knopf-LED weiss, heller wenn etwas an ist
+SWITCH_RED, SWITCH_GREEN = "#ff0000", "#00ff00"
 
 
 def rgb(hexcolor: str, brightness: float = LED_BRIGHTNESS) -> tuple[int, int, int]:
@@ -375,123 +441,159 @@ def rgb(hexcolor: str, brightness: float = LED_BRIGHTNESS) -> tuple[int, int, in
 
 
 class EncoderBinding:
-    """Ereignisse der Einheiten -> Controller (Baenke, Looper) oder Ebene "global".
-    Schalter 1 = Baenke (Einheit u steuert Bank aktiv + u), Schalter 0 = GLOBAL_LAYER."""
+    """Ereignisse der Einheiten -> Regler, Looper, Presets nach LAYOUT. Einheit i nimmt die Belegung
+    von Encoder i+1 (nur eine Einheit: die von Encoder 1)."""
 
-    def __init__(self, controller, n_banks: int, panic=None):
+    def __init__(self, controller, panic=None, presets=None, load_preset=None):
         self.c = controller
-        self.n_banks = n_banks
         self.panic = panic or (lambda: None)          # alle Noten aus (engine.panic)
+        self.presets = presets or (lambda: [])        # () -> Preset-Namen
+        self.load_preset = load_preset or (lambda name: None)
+        self._page: dict = {}                         # Einheit -> "green"/"red"
+        self._held: dict = {}                         # Einheit -> gehaltener Knopf (oder None)
+        self._turned: set = set()                     # (Einheit, Knopf): beim Halten gedreht
         self._bars_rest: dict = {}                    # Einheit -> angefangene Raste (Takte)
-        self._global: dict = {}                       # Einheit -> Schalter auf 0
-        self._glide = GLIDE_DEFAULT                   # letzte Glide-Zeit fuer "an"
+        self._last_on: dict = {}                      # Regler -> letzter Wert vor "aus" (TOGGLE)
+        self._preset: str | None = None               # beim Blaettern gewaehltes Preset
 
-    def is_global(self, unit: Unit) -> bool:
-        return self._global.get(unit.index, False)
+    def page(self, unit: Unit) -> str:
+        return self._page.get(unit.index, "green")
+
+    def layout(self, unit: Unit) -> tuple:
+        return LAYOUT[self.page(unit)][min(unit.index, len(LAYOUT["green"]) - 1)]
 
     def __call__(self, unit: Unit, ev: tuple):
         kind = ev[0]
         if kind == "switch":
-            self._global[unit.index] = ev[1] == 0
+            self._page[unit.index] = PAGES[1] if ev[1] else PAGES[0]
+            self._held[unit.index] = None
             return
-        if self.is_global(unit):
-            return self._global_event(ev)
+        knobs = self.layout(unit)
         if kind == "turn":
             _, k, counts, held = ev
-            if k == BARS_KNOB and held:               # Takte statt Regler
-                rest = self._bars_rest.get(unit.index, 0.0) + counts / COUNTS_PER_DETENT
-                n = int(rest)
-                self._bars_rest[unit.index] = rest - n
-                for _ in range(abs(n)):
-                    self.c.transport("bar_add" if n > 0 else "bar_remove")
-                return
-            bank = (self.c.bank + unit.index) % self.n_banks
-            detents = counts / COUNTS_PER_DETENT
-            self.c.nudge(bank, k, detents, accel=accel(detents))
+            turn, _, alt = knobs[k]
+            if held and alt:
+                self._turned.add((unit.index, k))
+                turn = alt
+            self._turn(unit, turn, counts / COUNTS_PER_DETENT)
         elif kind == "press":
-            if ev[1] < self.n_banks:
-                self.c.set_bank(ev[1])
-            elif ev[1] in PRESS_TRANSPORT:
-                self.c.transport(PRESS_TRANSPORT[ev[1]])
-            elif ev[1] == BARS_KNOB:
+            k = ev[1]
+            self._held[unit.index] = k
+            self._turned.discard((unit.index, k))
+            if not knobs[k][2]:                         # ohne "gedrueckt drehen": sofort
+                self._press(knobs[k])
+        elif kind == "release":
+            k = ev[1]
+            if self._held.get(unit.index) == k:
+                self._held[unit.index] = None
+            if knobs[k][2] and (unit.index, k) not in self._turned:
+                self._press(knobs[k])
+            self._turned.discard((unit.index, k))
+            if knobs[k][2] == BARS:
                 self._bars_rest[unit.index] = 0.0
 
-    # ----------------------------- Ebene global -----------------------------
-    def _global_event(self, ev: tuple):
-        if ev[0] == "turn":
-            _, k, counts, _ = ev
-            detents = counts / COUNTS_PER_DETENT
-            self.c.nudge_param(GLOBAL_LAYER[k][0], detents, accel=accel(detents))
-        elif ev[0] == "press":
-            action = GLOBAL_LAYER[ev[1]][1]
-            if action:
-                getattr(self, "_press_" + action)()
+    # ----------------------------- Drehen -----------------------------
+    def _turn(self, unit: Unit, what, detents: float):
+        if what == BARS:                                # eine Raste = ein Takt
+            rest = self._bars_rest.get(unit.index, 0.0) + detents
+            n = int(rest)
+            self._bars_rest[unit.index] = rest - n
+            for _ in range(abs(n)):
+                self.c.transport("bar_add" if n > 0 else "bar_remove")
+        elif what == PRESET:
+            self._browse(detents)
+        elif what:
+            self.c.nudge_param(what, detents, accel=accel(detents))
 
+    def _browse(self, detents: float):
+        names = list(self.presets())
+        if not names:
+            return
+        cur = self._preset if self._preset in names else self.c.params.preset_name
+        i = names.index(cur) if cur in names else 0
+        step = int(detents) or (1 if detents > 0 else -1)
+        self._preset = names[max(0, min(len(names) - 1, i + step))]
+
+    # ----------------------------- Druecken -----------------------------
     def _set(self, pid: str, value):
         self.c.params.set(pid, value, source="midi")
 
-    def _press_panic(self):
-        self.panic()
+    def _press(self, knob: tuple):
+        pid, action, _ = knob
+        if action == DEFAULT and pid in self.c.params.params:
+            self._set(pid, self.c.params.params[pid].default)
+        elif action == TOGGLE:
+            self._toggle(pid)
+        elif action in TRANSPORT_LABELS:
+            self.c.transport(action)
+        elif action == "panic":
+            self.panic()
+        elif action == "voice_mode":
+            v = self.c.params.values
+            cur = (v["voice.mode"], v["voice.legato"] if v["voice.mode"] == "mono" else "off")
+            i = VOICE_MODES.index(cur) if cur in VOICE_MODES else -1
+            mode, legato = VOICE_MODES[(i + 1) % len(VOICE_MODES)]
+            self._set("voice.mode", mode)
+            if mode == "mono":
+                self._set("voice.legato", legato)
+        elif action == "arp":
+            self._set("arp.on", "off" if self.c.params.values["arp.on"] != "off" else "on")
+        elif action == "click":
+            self._set("looper.click", "off" if self.c.params.values["looper.click"] == "on" else "on")
+        elif action == "preset_load" and self._preset:
+            self.load_preset(self._preset)
 
-    def _press_voice_mode(self):
-        v = self.c.params.values
-        cur = (v["voice.mode"], v["voice.legato"] if v["voice.mode"] == "mono" else "off")
-        i = VOICE_MODES.index(cur) if cur in VOICE_MODES else -1
-        mode, legato = VOICE_MODES[(i + 1) % len(VOICE_MODES)]
-        self._set("voice.mode", mode)
-        if mode == "mono":
-            self._set("voice.legato", legato)
-
-    def _press_glide(self):
-        cur = self.c.params.values["glide.time"]
-        if cur > 0:
-            self._glide = cur
-            self._set("glide.time", 0.0)
+    def _toggle(self, pid: str):
+        """Aus = Minimum (merkt sich den Wert), an = gemerkter Wert, sonst Standard oder Mitte."""
+        p, cur = self.c.params.params[pid], self.c.params.values[pid]
+        if cur > p.min:
+            self._last_on[pid] = cur
+            self._set(pid, p.min)
         else:
-            self._set("glide.time", self._glide)
+            back = self._last_on.get(pid) or (p.default if p.default > p.min else p.min + (p.max - p.min) / 2)
+            self._set(pid, back)
 
-    def _press_arp(self):
-        cur = self.c.params.values["arp.on"]
-        i = ARP_STATES.index(cur) if cur in ARP_STATES else -1
-        self._set("arp.on", ARP_STATES[(i + 1) % len(ARP_STATES)])
-
-    def _press_transpose_reset(self):
-        self._set("voice.transpose", 0)
-
-    def _press_click(self):
-        self._set("looper.click", "off" if self.c.params.values["looper.click"] == "on" else "on")
-
-    def _global_on(self) -> list[bool]:
-        """Je Knopf: ist etwas eingeschaltet? (hellere LED)"""
+    # ----------------------------- Anzeige -----------------------------
+    def _press_text(self, knob: tuple) -> tuple[str | None, bool]:
+        """(Text fuer die Web-UI, ist an?). Deutsch, der Browser uebersetzt."""
+        pid, action, _ = knob
         v = self.c.params.values
-        return [False, v["voice.mode"] == "mono", v["glide.time"] > 0, v["arp.on"] != "off",
-                v["voice.transpose"] != 0, False, False, v["looper.click"] == "on"]
-
-    def _global_press(self) -> list:
-        """Je Knopf: was Druecken tut bzw. gerade eingestellt ist (Text fuer die Web-UI) oder None."""
-        v = self.c.params.values
-        mode = "Poly" if v["voice.mode"] != "mono" else "Mono + Legato" if v["voice.legato"] == "on" else "Mono"
-        arp = {"on": "Arp an", "hold": "Arp Hold"}.get(v["arp.on"], "Arp aus")
-        out = []
-        for pid, action in GLOBAL_LAYER:
-            out.append({"voice_mode": mode, "arp": arp, "glide": "Glide an" if v["glide.time"] > 0 else "Glide aus",
-                        "click": "Click an" if v["looper.click"] == "on" else "Click aus"}.get(
-                            action, GLOBAL_LABELS.get(action)))
-        return out
+        if action == TOGGLE:
+            on = v[pid] > self.c.params.params[pid].min
+            return ("an" if on else "aus"), on
+        if action in TRANSPORT_LABELS:
+            return TRANSPORT_LABELS[action], False
+        if action == "panic":
+            return "Panic", False
+        if action == "voice_mode":
+            mono = v["voice.mode"] == "mono"
+            return ("Poly" if not mono else "Mono + Legato" if v["voice.legato"] == "on" else "Mono"), mono
+        if action == "arp":
+            return ("Arp an/aus"), v["arp.on"] != "off"
+        if action == "click":
+            on = v["looper.click"] == "on"
+            return ("Click an" if on else "Click aus"), on
+        if action == "preset_load":
+            return "Laden", False
+        return None, False
 
     def view(self, unit: Unit) -> dict:
-        """Fuer die Encoder-Ansicht der Web-UI: Ebene, und auf der Ebene global die 8 Knoepfe."""
-        if not self.is_global(unit):
-            return {"layer": "banks"}
-        return {"layer": "global",
-                "knobs": [{"id": pid, "press": press, "on": on} for (pid, _), press, on
-                          in zip(GLOBAL_LAYER, self._global_press(), self._global_on())]}
+        """Fuer die Encoder-Ansicht: Seite, gehaltener Knopf und je Knopf was drehen/druecken tut."""
+        knobs = []
+        for knob in self.layout(unit):
+            press, on = self._press_text(knob)
+            show = [("looper.bars" if x == BARS else x) for x in (knob[0], knob[2])]   # Takte: Wert zeigen
+            knobs.append({"id": show[0], "alt": show[1], "press": press, "on": on})
+        out = {"page": self.page(unit), "encoder": min(unit.index, 1) + 1,
+               "held": self._held.get(unit.index), "knobs": knobs}
+        if any(k[0] == PRESET for k in self.layout(unit)):
+            out["preset"] = self._preset or self.c.params.preset_name
+        return out
 
     def leds(self, unit: Unit) -> list:
-        """Baenke: LEDs in der Farbe der Bank (5-8 heller), Schalter gruen. Global: weiss (hell = an), Schalter rot."""
-        if self.is_global(unit):
-            knobs = [rgb("#ffffff", GLOBAL_ON if on else GLOBAL_DIM) for on in self._global_on()]
-            return knobs + [rgb(SWITCH_GLOBAL)]
-        bank = (self.c.bank + unit.index) % self.n_banks
-        color = BANK_COLORS[bank % len(BANK_COLORS)]          # Knopf 1-4 Bankfarbe, 5-8 heller
-        return [rgb(color)] * 4 + [rgb(pale(color))] * (N_LEDS - 5) + [rgb(SWITCH_BANKS)]
+        """Gruen: Farbe des Encoders (Knopf 5-8 heller), Schalter gruen. Rot: weiss (hell = an), Schalter rot."""
+        if self.page(unit) == "red":
+            return ([rgb("#ffffff", RED_ON if self._press_text(k)[1] else RED_DIM) for k in self.layout(unit)]
+                    + [rgb(SWITCH_RED)])
+        color = UNIT_COLORS[min(unit.index, len(UNIT_COLORS) - 1)]
+        return [rgb(color)] * 4 + [rgb(pale(color))] * (N_LEDS - 5) + [rgb(SWITCH_GREEN)]

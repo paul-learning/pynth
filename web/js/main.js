@@ -8,7 +8,7 @@ async function init() {
   build(st); setPresets(st.presets, st.preset); setStatus(st.status); refreshMidi(); showRange();
   if (st.looper) setLooper(st.looper);   // nach build: braucht das Schema (max. Takte)
   setMidiOut(st.midiout);                // MIDI-Clock senden (Sync = Master)
-  setEnc(st.encoders);                   // Encoder-Schalter (Ebene global/Bänke) für die Encoder-Ansicht
+  setEnc(st.encoders);                   // Encoder-Einheiten (Seite, Belegung) für die Encoder-Ansicht
   const es = new EventSource('/api/events');
   es.addEventListener('param', e => { const d = JSON.parse(e.data);
     if (d.source === 'web' && timers[d.id]) return; values[d.id] = d.value; refresh(d.id); });

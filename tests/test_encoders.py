@@ -5,7 +5,7 @@ import pytest
 
 from pynth import encoders
 from pynth.controller import ENC_DETENTS_FULL, Controller
-from pynth.encoders import EncoderBinding, EncoderPoller, Unit, parse_addresses, wrap32
+from pynth.encoders import EncoderBinding, EncoderPoller, Unit, parse_units, wrap32
 from pynth.params import ParamStore
 
 
@@ -50,22 +50,45 @@ class Clock:
         return self.t
 
 
-def make_poller(bus, addrs=(0x41,), switch=False):
+def make_poller(bus, units=((3, 0x41),), switch=False):
     """got sammelt die Ereignisse; Schalter-Ereignisse nur mit switch=True (jede erste Runde meldet eins)."""
     got = []
     clock = Clock()
-    p = EncoderPoller(addrs, lambda u, ev: got.append((u.index, ev)) if switch or ev[0] != "switch" else None,
-                      bus_factory=lambda: bus, clock=clock)
-    p._bus = bus
+    p = EncoderPoller(units, lambda u, ev: got.append((u.index, ev)) if switch or ev[0] != "switch" else None,
+                      bus_factory=lambda n: bus, clock=clock)
     return p, got, clock
 
 
-def test_parse_addresses():
-    assert parse_addresses("0x41") == (0x41,)
-    assert parse_addresses("0x41, 0x42") == (0x41, 0x42)
-    assert parse_addresses("off") == ()
+def test_parse_units():
+    assert parse_units(None) is None                          # automatisch
+    assert parse_units("0x41") == ((None, 0x41),)
+    assert parse_units("3:0x41, 4:0x41") == ((3, 0x41), (4, 0x41))
+    assert parse_units("off") == ()
     with pytest.raises(ValueError):
-        parse_addresses("0x4c0")
+        parse_units("0x4c0")
+
+
+def test_units_default_one_per_own_bus():
+    have = {"/dev/i2c-1", "/dev/i2c-3", "/dev/i2c-4"}
+    assert encoders.resolve_units(None, exists=have.__contains__) == ((3, 0x41), (4, 0x41))
+    assert encoders.resolve_units(None, exists={"/dev/i2c-1"}.__contains__) == ((1, 0x41),)
+    assert encoders.resolve_units(((None, 0x41), (5, 0x42)), bus=1, exists=have.__contains__) == ((1, 0x41), (5, 0x42))
+    assert encoders.resolve_units(None, bus=1, exists=have.__contains__) == ((1, 0x41),)
+
+
+def test_each_unit_reads_its_own_bus():
+    buses = {3: FakeBus(), 4: FakeBus()}
+    got = []
+    p = EncoderPoller(((3, 0x41), (4, 0x41)), lambda u, ev: got.append((u.index, ev)) if ev[0] != "switch" else None,
+                      bus_factory=buses.__getitem__, clock=Clock())
+    p.poll_once()
+    buses[4].counters[2] = 2
+    p.poll_once()
+    assert got == [(1, ("turn", 2, 2, False))]
+    buses[4].fail = 1                                           # Encoder 2 haengt: Encoder 1 laeuft weiter
+    buses[3].counters[0] = 2
+    p.poll_once()
+    assert got[-1] == (0, ("turn", 0, 2, False)) and not p.units[1].online
 
 
 def test_wrap32_over_overflow():
@@ -88,7 +111,7 @@ def test_turn_press_switch_events():
     assert got == [(0, ("press", 0))]
     bus.buttons[0] = 1
     p.poll_once()
-    assert got == [(0, ("press", 0))]
+    assert got == [(0, ("press", 0)), (0, ("release", 0))]
 
 
 def test_press_counts_even_if_knob_wobbles():
@@ -155,7 +178,7 @@ def test_failing_unit_does_not_block_second_unit():
                 raise OSError(121, "Remote I/O error")
             return super().read(addr, reg, n)
     bus = TwoBus()
-    p, got, _ = make_poller(bus, (0x41, 0x42))
+    p, got, _ = make_poller(bus, ((3, 0x41), (3, 0x42)))
     p.poll_once()
     bus.counters[0] = 2
     p.poll_once()
@@ -170,72 +193,48 @@ def ctrl(tmp_path):
 
 def test_nudge_relative_and_faster_when_turned_fast(tmp_path):
     ps, c = ctrl(tmp_path)
-    c.assign(0, 0, "mix.osc1")
     ps.set("mix.osc1", 0.5)
-    c.nudge(0, 0, 6)
+    c.nudge_param("mix.osc1", 6)
     assert ps.values["mix.osc1"] == pytest.approx(0.5 + 6 / ENC_DETENTS_FULL)
-    c.nudge(0, 0, -6, accel=3)
+    c.nudge_param("mix.osc1", -6, accel=3)
     assert ps.values["mix.osc1"] == pytest.approx(0.5 - 12 / ENC_DETENTS_FULL)
-    c.nudge(0, 0, -1000)
+    c.nudge_param("mix.osc1", -1000)
     assert ps.values["mix.osc1"] == 0.0
 
 
 def test_nudge_follows_changes_from_elsewhere(tmp_path):
     ps, c = ctrl(tmp_path)
-    c.assign(0, 0, "mix.osc1")
-    c.nudge(0, 0, 3)
+    c.nudge_param("mix.osc1", 3)
     ps.set("mix.osc1", 0.9)                  # Web-UI oder Preset
-    c.nudge(0, 0, 3)
+    c.nudge_param("mix.osc1", 3)
     assert ps.values["mix.osc1"] == pytest.approx(0.9 + 3 / ENC_DETENTS_FULL)
 
 
 def test_nudge_steps_choices_one_per_detent(tmp_path):
     ps, c = ctrl(tmp_path)
-    c.assign(0, 1, "osc1.wave")
-    c.assign(0, 2, "osc1.octave")
     ps.set("osc1.wave", "sine")
-    c.nudge(0, 1, 0.5)                       # halbe Raste: noch nichts
+    c.nudge_param("osc1.wave", 0.5)          # halbe Raste: noch nichts
     assert ps.values["osc1.wave"] == "sine"
-    c.nudge(0, 1, 0.5)
+    c.nudge_param("osc1.wave", 0.5)
     assert ps.values["osc1.wave"] == "saw"
-    c.nudge(0, 1, 10)
+    c.nudge_param("osc1.wave", 10)
     assert ps.values["osc1.wave"] == "triangle"
-    c.nudge(0, 2, -1)
+    c.nudge_param("osc1.octave", -1)
     assert ps.values["osc1.octave"] == -1
 
 
-def test_binding_banks_press_switch_and_second_unit(tmp_path):
-    ps, c = ctrl(tmp_path)
-    c.assign(1, 0, "mix.osc1")
-    c.assign(2, 0, "mix.osc2")
-    b = EncoderBinding(c, 4)
-    first, second = Unit(0x41, 0), Unit(0x42, 1)
-    b(first, ("press", 1))                   # Knopf 2 tippen = Bank 2
-    assert c.bank == 1
-    b(first, ("press", 6))                   # Knopf 7: keine Bank
-    assert c.bank == 1
-    before = ps.values["mix.osc1"], ps.values["mix.osc2"]
-    b(first, ("turn", 0, 2, False))          # erste Einheit: aktive Bank (2)
-    b(second, ("turn", 0, 2, False))         # zweite Einheit: naechste Bank (3)
-    assert ps.values["mix.osc1"] > before[0] and ps.values["mix.osc2"] > before[1]
-    b(first, ("switch", 1))                  # Schalter wechselt nur die Ebene, nicht die Bank
-    assert c.bank == 1
-
-
-def test_thread_without_i2c_ends_quietly():
-    def no_bus():
-        raise FileNotFoundError(2, "No such file or directory", "/dev/i2c-1")
-    p = EncoderPoller((0x41,), lambda u, ev: None, bus_factory=no_bus)
-    p.start()
-    p._thread.join(timeout=2)
-    assert not p._thread.is_alive()
-    p.stop()
+def test_missing_bus_backs_off_quietly():
+    def no_bus(n):
+        raise FileNotFoundError(2, "No such file or directory", f"/dev/i2c-{n}")
+    p = EncoderPoller(((3, 0x41),), lambda u, ev: None, bus_factory=no_bus)
+    p.poll_once()                             # Bus fehlt: wie ein Lesefehler, Pause, kein Absturz
+    assert not p.units[0].online and p.units[0].retry_at > 0
 
 
 def test_thread_polls_and_stops():
     bus = FakeBus()
     got = []
-    p = EncoderPoller((0x41,), lambda u, ev: got.append(ev), bus_factory=lambda: bus)
+    p = EncoderPoller(((3, 0x41),), lambda u, ev: got.append(ev), bus_factory=lambda n: bus)
     p.start()
     t0 = time.monotonic()
     while not p.units[0].online and time.monotonic() - t0 < 2:
@@ -295,28 +294,6 @@ def test_fast_bus_slows_down_after_error():
     assert bus.gaps == encoders.SLOW
 
 
-def test_knobs_6_to_8_drive_looper_and_5_held_changes_bars(tmp_path):
-    ps, c = ctrl(tmp_path)
-    cmds = []
-    c.on_transport = cmds.append
-    c.assign(0, 4, "mix.osc1")
-    ps.set("mix.osc1", 0.5)
-    b = EncoderBinding(c, 4)
-    u = Unit(0x41, 0)
-    for k in (5, 6, 7):
-        b(u, ("press", k))
-    assert cmds == ["stop", "play", "record"]
-    cmds.clear()
-    b(u, ("press", 4))                       # Knopf 5 druecken allein: nichts
-    b(u, ("turn", 4, 2, True))               # gedrueckt rechts: Takt +
-    b(u, ("turn", 4, 1, True))               # halbe Raste: noch nichts
-    b(u, ("turn", 4, -5, True))              # 2 Rasten zurueck (Rest verrechnet)
-    assert cmds == ["bar_add", "bar_remove", "bar_remove"]
-    assert ps.values["mix.osc1"] == 0.5      # Regler auf Knob 5 bleibt
-    b(u, ("turn", 4, 2, False))              # losgelassen: wieder der Regler
-    assert ps.values["mix.osc1"] > 0.5
-
-
 def test_bank_colors_match_web_ui():
     import re
     from pathlib import Path
@@ -325,106 +302,6 @@ def test_bank_colors_match_web_ui():
     assert [web[str(i)].lower() for i in range(4)] == list(encoders.BANK_COLORS)
     pale = dict(re.findall(r"--b([0-3])p:(#[0-9a-fA-F]{6})", css))
     assert [pale[str(i)].lower() for i in range(4)] == [encoders.pale(c) for c in encoders.BANK_COLORS]
-
-
-def test_leds_show_bank_color_and_are_written_only_on_change(tmp_path):
-    class LedBus(FakeBus):
-        def __init__(self):
-            super().__init__()
-            self.writes = []
-
-        def write(self, addr, reg, data):
-            if self.fail:
-                self.fail -= 1
-                raise OSError(110, "Connection timed out")
-            self.writes.append((addr, reg, bytes(data)))
-    ps, c = ctrl(tmp_path)
-    bus = LedBus()
-    b = EncoderBinding(c, 4)
-    p = EncoderPoller((0x41,), b, bus_factory=lambda: bus, clock=Clock())
-    p._bus = bus
-    p.poll_once()
-    orange = bytes(encoders.rgb(encoders.BANK_COLORS[0]))
-    pale = bytes(encoders.rgb(encoders.pale(encoders.BANK_COLORS[0])))   # Knopf 5-8 heller
-    green = bytes(encoders.rgb(encoders.SWITCH_BANKS))
-    assert pale != orange
-    assert bus.writes == ([(0x41, 0x70 + 3 * i, orange) for i in range(4)]
-                          + [(0x41, 0x70 + 3 * i, pale) for i in range(4, 8)] + [(0x41, 0x70 + 24, green)])
-    assert max(orange) <= 255 * encoders.LED_BRIGHTNESS + 1        # gedimmt
-    bus.writes.clear()
-    p.poll_once()
-    assert bus.writes == []                                         # nichts geaendert: nichts schreiben
-    c.set_bank(1)
-    p.poll_once()
-    blue = bytes(encoders.rgb(encoders.BANK_COLORS[1]))
-    pale_blue = bytes(encoders.rgb(encoders.pale(encoders.BANK_COLORS[1])))
-    assert [w[2] for w in bus.writes] == [blue] * 4 + [pale_blue] * 4      # Schalter bleibt gruen
-
-
-
-def global_binding(tmp_path):
-    ps, c = ctrl(tmp_path)
-    panics = []
-    b = EncoderBinding(c, 4, panic=lambda: panics.append(1))
-    u = Unit(0x41, 0)
-    b(u, ("switch", 0))                      # Schalter auf 0: Ebene global
-    return ps, c, b, u, panics
-
-
-def test_global_layer_turns_fixed_params_not_banks(tmp_path):
-    ps, c, b, u, _ = global_binding(tmp_path)
-    c.assign(0, 0, "mix.osc1")
-    vol, osc1 = ps.values["master.volume"], ps.values["mix.osc1"]
-    b(u, ("turn", 0, 4, False))
-    assert ps.values["master.volume"] > vol and ps.values["mix.osc1"] == osc1
-    b(u, ("turn", 4, 6, False))              # 3 Rasten = +3 Halbtoene
-    assert ps.values["voice.transpose"] == 3
-    b(u, ("turn", 1, -4, False))             # Stimmen 8 -> 6
-    assert ps.values["voice.count"] == 6
-    b(u, ("press", 0))                       # Knopf 1 in global: keine Bank, sondern alle Noten aus
-    assert c.bank == 0
-    b(u, ("switch", 1))                      # zurueck auf Baenke
-    b(u, ("turn", 0, 2, False))
-    assert ps.values["mix.osc1"] > osc1
-
-
-def test_global_layer_presses(tmp_path):
-    ps, c, b, u, panics = global_binding(tmp_path)
-    b(u, ("press", 0))
-    assert panics == [1]
-    modes = []
-    for _ in range(3):
-        b(u, ("press", 1))
-        modes.append((ps.values["voice.mode"], ps.values["voice.legato"]))
-    assert modes == [("mono", "off"), ("mono", "on"), ("poly", "on")]
-    ps.set("glide.time", 0.3)
-    b(u, ("press", 2))
-    assert ps.values["glide.time"] == 0
-    b(u, ("press", 2))
-    assert ps.values["glide.time"] == pytest.approx(0.3)
-    arp = []
-    for _ in range(3):
-        b(u, ("press", 3))
-        arp.append(ps.values["arp.on"])
-    assert arp == ["on", "hold", "off"]
-    ps.set("voice.transpose", 5)
-    b(u, ("press", 4))
-    assert ps.values["voice.transpose"] == 0
-    b(u, ("press", 7))
-    assert ps.values["looper.click"] == "on"
-    b(u, ("press", 5))                       # ohne Funktion: nichts passiert
-    b(u, ("press", 6))
-
-
-def test_global_leds_white_brighter_when_on_and_switch_red(tmp_path):
-    ps, c, b, u, _ = global_binding(tmp_path)
-    leds = b.leds(u)
-    dim, bright = encoders.rgb("#ffffff", encoders.GLOBAL_DIM), encoders.rgb("#ffffff", encoders.GLOBAL_ON)
-    assert leds[:8] == [dim] * 8 and leds[8] == encoders.rgb(encoders.SWITCH_GLOBAL)
-    ps.set("arp.on", "on")
-    ps.set("looper.click", "on")
-    leds = b.leds(u)
-    assert leds[3] == bright and leds[7] == bright and leds[0] == dim
 
 
 def test_voice_count_limits_poly_voices():
@@ -468,29 +345,189 @@ def test_transpose_raises_pitch_by_semitones():
     assert peak(12) / peak(0) == pytest.approx(2.0, rel=0.03)
 
 
-def test_view_follows_switch_and_reports_only_changes(tmp_path):
-    """Encoder-Ansicht der Web-UI: Schalter 1 = Baenke, 0 = Ebene global mit Druck-Texten; nur Aenderungen melden."""
+# ----------------------------- Belegung (LAYOUT, #139) -----------------------------
+def binding(tmp_path, presets=("Init", "Bass", "Lead")):
     ps, c = ctrl(tmp_path)
-    bus, seen = FakeBus(), []
-    p = EncoderPoller((0x41,), EncoderBinding(c, 4), bus_factory=lambda: bus, clock=Clock(), on_view=seen.append)
-    p._bus = bus
-    assert p.view() == {"online": False, "layer": "banks"}          # noch nie gelesen
+    cmds, panics, loaded = [], [], []
+    c.on_transport = cmds.append
+
+    def load(name):
+        loaded.append(name)
+        ps.preset_name = name
+    b = EncoderBinding(c, panic=lambda: panics.append(1), presets=lambda: list(presets), load_preset=load)
+    return ps, b, cmds, panics, loaded
+
+
+def knob_of(page, enc, what):
+    """(Knopf-Index, Eintrag) in LAYOUT, wo `what` gedreht (oder gedrueckt gedreht) wird."""
+    for k, knob in enumerate(encoders.LAYOUT[page][enc]):
+        if what in (knob[0], knob[2]):
+            return k
+    raise AssertionError(what)
+
+
+def test_layout_every_param_once_and_known():
+    from pynth.params import PARAMS
+    ids = {p.id for p in PARAMS}
+    seen = []
+    for page in encoders.LAYOUT.values():
+        for enc in page:
+            assert len(enc) == 8
+            for turn, press, alt in enc:
+                for x in (turn, alt):
+                    if x and not x.startswith("@"):
+                        assert x in ids, x
+                        seen.append(x)
+                if alt:                           # druecken loest dort erst beim Loslassen aus
+                    assert press not in encoders.TRANSPORT_LABELS
+    assert len(seen) == len(set(seen)), "Regler doppelt belegt"
+
+
+def test_green_turn_and_push_turn_and_transport(tmp_path):
+    ps, b, cmds, _, _ = binding(tmp_path)
+    e1, e2 = Unit(0x41, 0, 3), Unit(0x41, 1, 4)
+    for u in (e1, e2):
+        b(u, ("switch", 1))
+    ps.set("mix.osc1", 0.5)
+    ps.set("osc1.wave", "sine")
+    b(e1, ("turn", 0, 2, False))                  # drehen: Osc 1 Mix
+    assert ps.values["mix.osc1"] > 0.5 and ps.values["osc1.wave"] == "sine"
+    mix = ps.values["mix.osc1"]
+    b(e1, ("press", 0))
+    b(e1, ("turn", 0, 2, True))                   # gedrueckt drehen: Osc 1 Welle, eine Raste = eine Option
+    b(e1, ("release", 0))                         # gedreht: Loslassen setzt nichts zurueck
+    assert ps.values["osc1.wave"] == "saw" and ps.values["mix.osc1"] == mix
+    b(e1, ("press", 0))
+    b(e1, ("release", 0))                         # nur getippt: zurueck auf den Standard
+    assert ps.values["mix.osc1"] == ps.params["mix.osc1"].default
+    for k in (5, 6, 7):                           # Stop/Play/Rec sofort beim Druecken
+        b(e1, ("press", k))
+    assert cmds == ["stop", "play", "record"]
+    cmds.clear()
+    b(e1, ("press", 4))
+    b(e1, ("turn", 4, 2, True))                   # Knopf 5 gedrueckt: Takte
+    b(e1, ("turn", 4, -4, True))
+    b(e1, ("release", 4))
+    assert cmds == ["bar_add", "bar_remove", "bar_remove"]
+    cut = ps.values["filter.cutoff"]
+    b(e2, ("turn", 0, 2, False))                  # Encoder 2 hat seine eigene Belegung
+    assert ps.values["filter.cutoff"] > cut
+
+
+def test_toggle_remembers_value(tmp_path):
+    ps, b, _, _, _ = binding(tmp_path)
+    e2 = Unit(0x41, 1, 4)
+    b(e2, ("switch", 1))
+    k = knob_of("green", 1, "fx.delay")
+    ps.set("fx.delay", 0.4)
+    b(e2, ("press", k))
+    b(e2, ("release", k))
+    assert ps.values["fx.delay"] == 0
+    b(e2, ("press", k))
+    b(e2, ("release", k))
+    assert ps.values["fx.delay"] == pytest.approx(0.4)
+    b(e2, ("press", k))                           # an aus: ohne gemerkten Wert die Mitte
+    b(e2, ("release", k))
+    b._last_on.clear()
+    b(e2, ("press", k))
+    b(e2, ("release", k))
+    assert ps.values["fx.delay"] == pytest.approx(0.5)
+
+
+def test_red_page_global_arp_and_presets(tmp_path):
+    ps, b, _, panics, loaded = binding(tmp_path)
+    e1, e2 = Unit(0x41, 0, 3), Unit(0x41, 1, 4)
+    for u in (e1, e2):
+        b(u, ("switch", 0))
+    b(e1, ("press", 0))                           # Master druecken: Panic, sofort
+    assert panics == [1]
+    modes = []
+    for _ in range(3):
+        b(e1, ("press", 1))
+        modes.append((ps.values["voice.mode"], ps.values["voice.legato"]))
+    assert modes == [("mono", "off"), ("mono", "on"), ("poly", "on")]
+    b(e2, ("press", 0))
+    assert ps.values["arp.on"] == "on"
+    b(e2, ("turn", 0, 2, False))                  # drehen: aus -> an -> Hold
+    assert ps.values["arp.on"] == "hold"
+    b(e2, ("press", 0))
+    assert ps.values["arp.on"] == "off"
+    k = knob_of("red", 1, encoders.PRESET)
+    b(e2, ("turn", k, 2, False))                  # blaettern laedt nichts
+    assert loaded == [] and b.view(e2)["preset"] == "Bass"
+    b(e2, ("turn", k, 20, False))                 # am Ende bleiben
+    b(e2, ("press", k))
+    assert loaded == ["Lead"]
+
+
+def test_single_unit_gets_encoder_1_layout(tmp_path):
+    ps, b, _, _, _ = binding(tmp_path)
+    u = Unit(0x41, 0, 3)
+    b(u, ("switch", 1))
+    assert b.layout(u) == encoders.LAYOUT["green"][0]
+    b(u, ("switch", 0))
+    assert b.layout(u) == encoders.LAYOUT["red"][0]
+
+
+def test_leds_unit_color_and_red_page(tmp_path):
+    ps, b, _, _, _ = binding(tmp_path)
+    e1, e2 = Unit(0x41, 0, 3), Unit(0x41, 1, 4)
+    b(e1, ("switch", 1))
+    b(e2, ("switch", 1))
+    orange, blue = encoders.UNIT_COLORS
+    assert b.leds(e1) == [encoders.rgb(orange)] * 4 + [encoders.rgb(encoders.pale(orange))] * 4 + [encoders.rgb(encoders.SWITCH_GREEN)]
+    assert b.leds(e2)[0] == encoders.rgb(blue)
+    b(e1, ("switch", 0))
+    dim = encoders.rgb("#ffffff", encoders.RED_DIM)
+    bright = encoders.rgb("#ffffff", encoders.RED_ON)
+    assert b.leds(e1)[6] == dim and b.leds(e1)[8] == encoders.rgb(encoders.SWITCH_RED)
+    ps.set("looper.click", "on")
+    assert b.leds(e1)[6] == bright
+
+
+def test_leds_written_only_on_change(tmp_path):
+    class LedBus(FakeBus):
+        def __init__(self):
+            super().__init__()
+            self.writes = []
+
+        def write(self, addr, reg, data):
+            self.writes.append((addr, reg, bytes(data)))
+    ps, b, _, _, _ = binding(tmp_path)
+    bus = LedBus()
+    p = EncoderPoller(((3, 0x41),), b, bus_factory=lambda n: bus, clock=Clock())
+    p.poll_once()
+    assert len(bus.writes) == 9
+    bus.writes.clear()
+    p.poll_once()
+    assert bus.writes == []
+    bus.switch = 0                                # rote Seite: neue Farben
     p.poll_once()
     p.poll_once()
-    assert seen == [{"online": True, "layer": "banks"}]
-    bus.switch = 0
+    assert len(bus.writes) == 9
+
+
+def test_view_per_unit_with_held_knob(tmp_path):
+    """Encoder-Ansicht der Web-UI: je Einheit Seite, Belegung, gehaltener Knopf; nur Aenderungen melden."""
+    ps, b, _, _, _ = binding(tmp_path)
+    buses, seen = {3: FakeBus(), 4: FakeBus()}, []
+    p = EncoderPoller(((3, 0x41), (4, 0x41)), b, bus_factory=buses.__getitem__, clock=Clock(), on_view=seen.append)
+    assert p.view() == {"units": [{"online": False}, {"online": False}]}
     p.poll_once()
-    v = seen[-1]
-    assert v["layer"] == "global" and p.view() == v
-    assert [k["id"] for k in v["knobs"]] == [pid for pid, _ in encoders.GLOBAL_LAYER]
-    assert v["knobs"][3] == {"id": "arp.mode", "press": "Arp aus", "on": False}
-    assert v["knobs"][5]["press"] is None                           # Knopf 6: Druecken ohne Funktion
-    ps.set("arp.on", "hold")                                        # auch von woanders geaendert
     p.poll_once()
-    assert seen[-1]["knobs"][3] == {"id": "arp.mode", "press": "Arp Hold", "on": True}
+    assert len(seen) == 1
+    u1, u2 = seen[-1]["units"]
+    assert u1["page"] == "green" and u1["encoder"] == 1 and u2["encoder"] == 2
+    assert u1["knobs"][0] == {"id": "mix.osc1", "alt": "osc1.wave", "press": None, "on": False}
+    assert u1["knobs"][4]["alt"] == "looper.bars"                     # Takte: Wert zeigen
+    assert u1["knobs"][7]["press"] == "● Rec"
+    assert u2["knobs"][6] == {"id": "fx.delay", "alt": "fx.delay_time", "press": "aus", "on": False}
+    buses[3].buttons[0] = 0                                           # Knopf 1 halten
+    p.poll_once()
+    assert seen[-1]["units"][0]["held"] == 0
+    buses[4].switch = 0
+    p.poll_once()
+    assert seen[-1]["units"][1]["page"] == "red" and seen[-1]["units"][1]["preset"] == ps.preset_name
     n = len(seen)
     p.poll_once()
     assert len(seen) == n
-    bus.switch = 1
-    p.poll_once()
-    assert seen[-1] == {"online": True, "layer": "banks"}
