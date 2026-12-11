@@ -448,7 +448,8 @@ LAYOUT = {
 }
 VOICE_MODES = (("poly", "off"), ("mono", "off"), ("mono", "on"))     # (voice.mode, voice.legato)
 TRANSPORT_LABELS = {"stop": "■ Stop", "play": "▶ Play", "record": "● Rec"}
-UNIT_COLORS = BANK_COLORS[:2]           # gruene Seite: Encoder 1 orange, Encoder 2 blau (Knopf 5-8 heller)
+# gruene Seite: je 4 Knoepfe eine Farbe (wie die Baenke): Encoder 1 orange | blau, Encoder 2 gruen | pink
+QUAD_COLORS = ((BANK_COLORS[0], BANK_COLORS[1]), (BANK_COLORS[2], BANK_COLORS[3]))
 RED_DIM, RED_ON = 0.06, 0.35            # rote Seite: Knopf-LED weiss, heller wenn etwas an ist
 SWITCH_RED, SWITCH_GREEN = "#ff0000", "#00ff00"
 
@@ -610,9 +611,9 @@ class EncoderBinding:
         return out
 
     def leds(self, unit: Unit) -> list:
-        """Gruen: Farbe des Encoders (Knopf 5-8 heller), Schalter gruen. Rot: weiss (hell = an), Schalter rot."""
+        """Gruen: je 4 Knoepfe eine Farbe (QUAD_COLORS), Schalter gruen. Rot: weiss (hell = an), Schalter rot."""
         if self.page(unit) == "red":
             return ([rgb("#ffffff", RED_ON if self._press_text(k)[1] else RED_DIM) for k in self.layout(unit)]
                     + [rgb(SWITCH_RED)])
-        color = UNIT_COLORS[min(unit.index, len(UNIT_COLORS) - 1)]
-        return [rgb(color)] * 4 + [rgb(pale(color))] * (N_LEDS - 5) + [rgb(SWITCH_GREEN)]
+        left, right = QUAD_COLORS[min(unit.index, len(QUAD_COLORS) - 1)]
+        return [rgb(left)] * 4 + [rgb(right)] * 4 + [rgb(SWITCH_GREEN)]

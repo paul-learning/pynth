@@ -46,7 +46,7 @@ function buildEnc(grid, lb) {   // Reihen der Encoder-Einheiten
       if (k.press && !alt) t.insertAdjacentHTML('beforeend', `<div class="press" data-u="${ui}" data-k="${i}"></div>`);
       t.classList.toggle('red', u.page === 'red');
       t.classList.toggle('gap', i === 4);
-      if (u.page !== 'red') t.style.setProperty('--bank', `var(--b${u.encoder - 1}${i >= 4 ? 'p' : ''})`);
+      if (u.page !== 'red') t.style.setProperty('--bank', `var(--b${(u.encoder - 1) * 2 + (i >= 4 ? 1 : 0)})`);   // wie encoders.QUAD_COLORS
       if (alt) t.classList.add('hot');
     });
   });

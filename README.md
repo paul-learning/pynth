@@ -380,8 +380,8 @@ von Encoder 1.
 | drehen | Arp aus/an/Hold | Arp Muster | Arp Teilung | Arp Oktaven | Analog | Noise Farbe | Sync | Preset blättern |
 | drücken | Arp an/aus | Standard | Standard | Standard | Standard | Standard | – | Preset laden |
 
-* **LEDs**: grüne Seite in der Farbe des Encoders (Encoder 1 orange, Encoder 2 blau, Knopf 5–8
-  heller), Schalter-LED grün. Rote Seite: Knöpfe weiß, heller wenn etwas an ist, Schalter-LED rot.
+* **LEDs**: grüne Seite je 4 Knöpfe in einer Farbe (Encoder 1: orange | blau, Encoder 2:
+  grün | pink, dieselben Farben wie die Bänke), Schalter-LED grün. Rote Seite: Knöpfe weiß, heller wenn etwas an ist, Schalter-LED rot.
   Gedimmt auf 20 % (WS2812 voll hell ziehen viel Strom am 5-V-Pin).
 * **Encoder-Ansicht** (Live-Ansicht, „🎛 Encoder“): je Einheit eine Reihe mit 8 Kacheln in den
   Farben der LEDs; Knopf gedrückt halten zeigt, was gedrückt drehen dort tut. Ohne Einheit zeigt
