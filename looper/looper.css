@@ -1,0 +1,59 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+html, body { margin: 0; height: 100%; background: #16161d; color: #f4f4f4;
+  font-family: -apple-system, Helvetica, Arial, sans-serif; overflow: hidden; touch-action: manipulation; }
+.hidden { display: none !important; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+
+.overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(10,10,16,.96);
+  display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column;
+  -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center; z-index: 10; }
+.start { font-size: 48px; padding: 40px 70px; border-radius: 30px; background: #2ecc71; color: #10301d; font-weight: bold; }
+.msg { max-width: 600px; text-align: center; font-size: 18px; color: #ccc; padding: 0 20px; }
+
+#app { height: 100%; display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column;
+  -webkit-align-items: center; align-items: center; padding: 16px; }
+.top { width: 100%; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
+.meter { -webkit-flex: 1; flex: 1; height: 22px; background: #2a2a35; border-radius: 11px; position: relative; overflow: hidden; margin-right: 12px; }
+#meterBar { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #2ecc71; }
+#meterThr { position: absolute; top: 0; bottom: 0; width: 3px; background: #fff; opacity: .7; }
+.small { font-size: 28px; background: #2a2a35; border-radius: 14px; padding: 8px 16px; }
+.wide { width: 100%; margin-top: 12px; }
+
+.status { font-size: 34px; font-weight: bold; margin: 14px 0 6px; min-height: 42px; text-align: center; }
+
+.ringwrap { position: relative; -webkit-flex-shrink: 0; flex-shrink: 0; width: 56vmin; height: 56vmin; max-width: 460px; max-height: 460px; margin: 6px 0 18px; }
+#ring { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.ringbg { fill: none; stroke: #2a2a35; stroke-width: 6; }
+.ringfg { fill: none; stroke: #f1c40f; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 276.46; stroke-dashoffset: 276.46; }
+.main { position: absolute; top: 9%; left: 9%; width: 82%; height: 82%; border-radius: 50%;
+  display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column;
+  -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center;
+  font-size: 34px; font-weight: bold; box-shadow: 0 8px 0 rgba(0,0,0,.35); }
+.main:active { -webkit-transform: translateY(4px); transform: translateY(4px); box-shadow: 0 4px 0 rgba(0,0,0,.35); }
+#mainIcon { font-size: 110px; line-height: 1; }
+.main.rec { background: #e74c3c; }
+.main.armed { background: #e67e22; -webkit-animation: pulse 1s infinite; animation: pulse 1s infinite; }
+.main.recording { background: #c0392b; -webkit-animation: pulse .5s infinite; animation: pulse .5s infinite; }
+.main.play { background: #27ae60; }
+.main.dub { background: #8e44ad; -webkit-animation: pulse .5s infinite; animation: pulse .5s infinite; }
+@-webkit-keyframes pulse { 50% { opacity: .7; } }
+@keyframes pulse { 50% { opacity: .7; } }
+
+.row { display: -webkit-flex; display: flex; width: 100%; max-width: 760px; }
+.side { -webkit-flex: 1; flex: 1; margin: 0 8px; height: 130px; border-radius: 24px; font-size: 22px; font-weight: bold;
+  display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column;
+  -webkit-align-items: center; align-items: center; -webkit-justify-content: center; justify-content: center;
+  box-shadow: 0 6px 0 rgba(0,0,0,.35); }
+.side span:first-child { font-size: 54px; line-height: 1.1; }
+.side:disabled { opacity: .3; }
+.stop { background: #3498db; }
+.undo { background: #f39c12; }
+.clear { background: #555; }
+.clear.holding { background: #e74c3c; }
+.layers { margin-top: 16px; font-size: 40px; letter-spacing: 6px; min-height: 48px; color: #f1c40f; }
+
+.panel { background: #22222c; border-radius: 20px; padding: 24px; width: 90%; max-width: 520px; font-size: 20px; }
+.panel h2 { margin-top: 0; }
+.panel label { display: block; margin: 18px 0; }
+.panel input[type=range] { width: 100%; margin-top: 8px; }
+.panel input[type=checkbox] { width: 28px; height: 28px; vertical-align: middle; margin-left: 10px; }

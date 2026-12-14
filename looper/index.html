@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Looper</title>
+<link rel="stylesheet" href="looper.css">
+</head>
+<body>
+
+<!-- Erster Tipp: Audio darf auf iOS erst nach einer Beruehrung starten -->
+<div id="start" class="overlay">
+  <button id="startBtn" class="start">&#9654; Los geht's</button>
+  <p id="startMsg" class="msg"></p>
+</div>
+
+<main id="app" class="hidden">
+  <div class="top">
+    <div class="meter"><div id="meterBar"></div><div id="meterThr"></div></div>
+    <button id="settingsBtn" class="small" aria-label="Einstellungen">&#9881;</button>
+  </div>
+
+  <div id="status" class="status">Leer</div>
+
+  <div class="ringwrap">
+    <svg id="ring" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="44" class="ringbg"/>
+      <circle id="ringFg" cx="50" cy="50" r="44" class="ringfg" transform="rotate(-90 50 50)"/>
+    </svg>
+    <button id="mainBtn" class="main rec"><span id="mainIcon">&#9679;</span><span id="mainLabel">Aufnehmen</span></button>
+  </div>
+
+  <div class="row">
+    <button id="stopBtn" class="side stop"><span id="stopIcon">&#9632;</span><span id="stopLabel">Stopp</span></button>
+    <button id="undoBtn" class="side undo"><span>&#8630;</span><span>Zur&uuml;ck</span></button>
+    <button id="clearBtn" class="side clear"><span>&#10005;</span><span id="clearLabel">Halten: L&ouml;schen</span></button>
+  </div>
+  <div id="layers" class="layers"></div>
+</main>
+
+<div id="settings" class="overlay hidden">
+  <div class="panel">
+    <h2>Einstellungen</h2>
+    <label>Startschwelle <span id="thrVal"></span>
+      <input id="thr" type="range" min="1" max="60" step="1"></label>
+    <label>Verz&ouml;gerung ausgleichen <span id="latVal"></span>
+      <input id="lat" type="range" min="0" max="500" step="5"></label>
+    <label>Mithören (Eingang auf Ausgang)
+      <input id="monitor" type="checkbox"></label>
+    <p id="info" class="msg"></p>
+    <button id="closeSettings" class="small wide">Fertig</button>
+  </div>
+</div>
+
+<script src="looper.js"></script>
+</body>
+</html>
