@@ -15,11 +15,16 @@ PATH=${PYNTH_PATH:-/usr/sbin:/usr/bin:/sbin:/bin}       # der Kernel setzt keine
 LOGO=${PYNTH_BOOTLOGO:-/usr/local/lib/pynth/bootlogo.txt}
 DEV=${PYNTH_DEV:-/dev}
 INIT=${PYNTH_INIT:-/sbin/init}
+KMSG=${PYNTH_KMSG:-/dev/kmsg}
+# Meldungen ins Kernel-Log (mit Zeit seit dem Einschalten): dmesg | grep pynth-bootlogo
+say() { echo "pynth-bootlogo: $*" >> "$KMSG" 2>/dev/null; }
 
 if [ -r "$LOGO" ]; then
     (
         # Bus-Treiber laden: i2c-gpio legt die Busse aus config.txt an, i2c-dev die /dev/i2c-N
-        modprobe -q -a i2c-gpio i2c-dev
+        say "start"
+        modprobe -q -a i2c-gpio i2c-dev || say "modprobe fehlgeschlagen"
+        say "Treiber geladen"
         ready=""
         missing=""
         # Zeile: BUS ANZAHL BYTES... (pynth.splash --bootlogo)
@@ -29,11 +34,13 @@ if [ -r "$LOGO" ]; then
                 *" $bus "*) ;;
                 *)  n=0                                   # Bus kommt nach dem Laden der Treiber
                     while [ ! -e "$DEV/i2c-$bus" ] && [ $n -lt 40 ]; do sleep 0.05; n=$((n + 1)); done
-                    if [ -e "$DEV/i2c-$bus" ]; then ready="$ready $bus"; else missing="$missing $bus"; continue; fi ;;
+                    if [ -e "$DEV/i2c-$bus" ]; then ready="$ready $bus"; say "Bus $bus da"
+                    else missing="$missing $bus"; say "Bus $bus fehlt"; continue; fi ;;
             esac
             # shellcheck disable=SC2086  # bytes soll in einzelne Argumente zerfallen
-            i2ctransfer -y "$bus" "w$count@0x3c" $bytes || missing="$missing $bus"
+            i2ctransfer -y "$bus" "w$count@0x3c" $bytes || { missing="$missing $bus"; say "Bus $bus: Schreiben fehlgeschlagen"; }
         done < "$LOGO"
+        say "Logo fertig (Busse:$ready, fehlen:$missing)"
     ) </dev/null >/dev/null 2>&1 &
 fi
 exec "$INIT" "$@"
