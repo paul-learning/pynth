@@ -21,6 +21,8 @@ import os
 import threading
 import time
 
+from . import i18n
+
 log = logging.getLogger("pynth.oled")
 
 W, H = 128, 64
@@ -256,21 +258,31 @@ class Frame:
 
 
 # ----------------------------- Was gezeigt wird -----------------------------
-# Kopfzeile je (Seite, Encoder) und Kuerzel je Regler (Mockup). Deutsch wie die Belegung (#139).
-TITLES = {("green", 1): "E1 OSC HUELLE", ("green", 2): "E2 FILTER FX",
-          ("red", 1): "E1 GLOBAL", ("red", 2): "E2 ARP PRESET"}
-PAGE_TAGS = {"green": "GRUEN", "red": "ROT"}
+# Texte deutsch im Code, angezeigt in LANG ueber i18n.EN (wie die Web-UI, #40). Der Pi kennt die
+# Sprache des Browsers nicht, darum die Standardsprache der UI (englisch).
+LANG = i18n.DEFAULT_LANG
+
+
+def tr(text: str) -> str:
+    return i18n.EN.get(text, text) if LANG == "en" else text
+
+
+# Kopfzeile je (Seite, Encoder): Seite 1 = Schalter 1 (gruen), Seite 2 = Schalter 0 (rot).
+TITLES = {("green", 1): "E1 Osc Hülle", ("green", 2): "E2 Filter FX",
+          ("red", 1): "E1 Global", ("red", 2): "E2 Arp Preset"}
+PAGE_TAGS = {"green": "Seite 1", "red": "Seite 2"}
+# Kuerzel je Regler (Mockup), aus den englischen Namen (Synth-Begriffe, in beiden Sprachen gleich)
 SHORT = {
     "mix.osc1": "OS1", "mix.osc2": "OS2", "osc2.detune": "DET", "mix.noise": "NOI",
     "env.attack": "ATK", "env.decay": "DEC", "env.sustain": "SUS", "env.release": "REL",
     "osc1.wave": "WV1", "osc2.wave": "WV2", "osc1.octave": "OC1", "osc2.octave": "OC2", "looper.bars": "BAR",
     "filter.cutoff": "CUT", "filter.resonance": "RES", "filter.env_amount": "ENV", "filter.drive": "DRV",
-    "lfo.rate": "LFO", "lfo.depth": "DEP", "fx.delay": "DLY", "fx.reverb_mix": "HAL",
-    "lfo.wave": "LWV", "lfo.target": "ZIE", "fx.delay_time": "DLT", "fx.reverb_size": "GRO",
-    "master.volume": "VOL", "voice.count": "STI", "glide.time": "GLI", "voice.transpose": "TRP",
+    "lfo.rate": "LFO", "lfo.depth": "DEP", "fx.delay": "DLY", "fx.reverb_mix": "REV",
+    "lfo.wave": "LWV", "lfo.target": "TGT", "fx.delay_time": "DLT", "fx.reverb_size": "SIZ",
+    "master.volume": "VOL", "voice.count": "VCE", "glide.time": "GLD", "voice.transpose": "TRP",
     "bend.range": "PB", "looper.bpm": "BPM", "looper.click_level": "CLK", "looper.quantize": "QNT",
-    "arp.on": "ARP", "arp.mode": "MUS", "arp.rate": "TEI", "arp.octaves": "OKT",
-    "fx.analog": "ANA", "noise.type": "FAR", "looper.sync": "SYN", "@preset": "PRE",
+    "arp.on": "ARP", "arp.mode": "PAT", "arp.rate": "DIV", "arp.octaves": "OCT",
+    "fx.analog": "ANA", "noise.type": "CLR", "looper.sync": "SYN", "@preset": "PRE",
 }
 # Lange Namen, wo Param.label allein nicht reicht ("Wellenform" gibt es dreimal)
 LONG = {
@@ -288,7 +300,7 @@ def fmt(p, v) -> str:
     """Wert fuer die Anzeige, kurz (passt doppelt gross auf 128 Pixel)."""
     if p.is_choice:
         i = p.choices.index(v) if v in p.choices else 0
-        return str(p.labels[i] if p.labels else v)
+        return tr(str(p.labels[i] if p.labels else v))
     v = float(v)
     if p.unit == "Hz":
         if v >= 1000:
@@ -298,9 +310,9 @@ def fmt(p, v) -> str:
         return f"{v * 1000:.0f} ms" if v < 1 else f"{v:.2f} s"
     if p.step:
         s = f"{v:+.0f}" if p.min < 0 and v else f"{v:.0f}"
-        return f"{s} {p.unit}".strip()
+        return f"{s} {tr(p.unit)}".strip()
     if p.unit:                                  # z.B. Verstimmung in ct
-        return f"{v:+.0f} {p.unit}" if p.min < 0 and v else f"{v:.0f} {p.unit}"
+        return f"{v:+.0f} {tr(p.unit)}" if p.min < 0 and v else f"{v:.0f} {tr(p.unit)}"
     pct = v * 100 if p.max <= 1 else v          # 0..1 und -1..1 als Prozent
     return f"{pct:+.0f}" if p.min < 0 and round(pct) else f"{pct:.0f}"
 
@@ -321,23 +333,23 @@ def scene(unit: dict | None, encoder: int, params, touched=None, now: float = 0.
     unit: Eintrag aus EncoderPoller.view()["units"] (None = keine Einheit), encoder: 1 oder 2,
     touched: (Regler-ID, Zeit) des zuletzt gedrehten Reglers dieser Einheit."""
     if not unit or not unit.get("online"):
-        return ("msg", f"ENCODER {encoder}", "NICHT VERBUNDEN")
+        return ("msg", f"Encoder {encoder}", tr("nicht verbunden"))
     page = unit.get("page", "green")
-    title = TITLES.get((page, unit.get("encoder", encoder)), f"E{encoder}")
+    title = tr(TITLES.get((page, unit.get("encoder", encoder)), f"E{encoder}"))
     knobs = unit.get("knobs") or []
     held = unit.get("held")
     alt = held is not None and held < len(knobs) and bool(knobs[held].get("alt"))
-    tag = "HALTEN" if alt else PAGE_TAGS.get(page, "")
+    tag = tr("Halten" if alt else PAGE_TAGS.get(page, ""))
     if touched and now - touched[1] < TOUCH_SHOW:
         pid = touched[0]
         if pid == PRESET:
             name = unit.get("preset") or ""
-            return ("big", title, tag, "PRESET", name, None, "DRUECKEN: LADEN")
+            return ("big", title, tag, "Preset", name, None, tr("Drücken: laden"))
         p = params.params.get(pid)
         if p is not None:
             v = params.values[pid]
             lo, hi = fill_span(p, v)
-            return ("big", title, tag, LONG.get(pid, p.label), fmt(p, v),
+            return ("big", title, tag, tr(LONG.get(pid, p.label)), fmt(p, v),
                     (round(lo * (W - 4)), round(hi * (W - 4))), "")
     cols = []
     for k in knobs:

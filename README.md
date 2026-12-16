@@ -450,13 +450,13 @@ von Encoder 1.
 Adresse `0x3C` fest, darum jedes an einem eigenen Software-I2C-Bus (Issue #141, `pynth/oled.py`).
 Display 1 gehört zu Encoder 1, Display 2 zu Encoder 2.
 
-* **Normal**: oben die Seite (z.B. „E1 OSC HUELLE“, rechts GRUEN/ROT), darunter 8 Spalten in der
+* **Normal**: oben die Seite (z.B. „E1 Osc Env“, rechts „Pg 1“ für grün, „Pg 2“ für rot), darunter 8 Spalten in der
   Reihenfolge der Knöpfe: Balken mit dem Wert (Auswahl-Regler als Stufe), darunter ein Kürzel
-  (OS1, CUT, …). Ist ein Regler „an“ (LFO, Delay, Hall, Click, Arp), ist sein Kürzel invertiert.
-* **Knopf gedrückt halten**: die „gedrückt drehen“-Belegung, oben steht HALTEN.
+  (englisch: OS1, CUT, REV, …). Ist ein Regler „an“ (LFO, Delay, Hall, Click, Arp), ist sein Kürzel invertiert.
+* **Knopf gedrückt halten**: die „gedrückt drehen“-Belegung, oben steht „Hold“.
 * **Gerade gedreht**: 1,5 s lang der Regler groß mit Namen, Wert (z.B. „2.5K HZ“) und Balken; am
-  Preset-Knopf das gewählte Preset („DRUECKEN: LADEN“).
-* Ohne Einheit: „ENCODER 2 NICHT VERBUNDEN“. Nach 10 min ohne Änderung geht das Display aus (OLEDs
+  Preset-Knopf das gewählte Preset („Press: load“).
+* Ohne Einheit: „Encoder 2 not connected“. Texte auf Englisch (Standardsprache der UI, Übersetzung aus `pynth/i18n.py`). Nach 10 min ohne Änderung geht das Display aus (OLEDs
   brennen ein), die nächste Änderung weckt es. Beim Beenden geht es aus.
 * **Verkabelung** (3,3 V, nicht 5 V):
 

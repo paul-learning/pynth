@@ -48,6 +48,8 @@ SAME = frozenset({
     "Record", "● Overdub", "Knob", "Knobs", "Pads", "1/4", "1/8", "1/16", "Looper: Record / Stop / Play",
     "● Rec", "■ Stop", "▶ Play", "EN", "DE", "Hz", "ct", "s",
     "poly", "mono", "Legato", "Glide", "Arp", "Arpeggiator", "Hold", "1/8 T", "Sync", "Start",
+    "E2 Filter FX", "E1 Global", "E2 Arp Preset", "Preset", "Osc 1 Mix", "Osc 2 Mix", "Noise Mix", "LFO Rate",
+    "Delay Mix",
 })
 
 EN = {
@@ -287,6 +289,23 @@ EN = {
     "Teilung": "Division",
     "Oktaven": "Octaves",
     "Lautstärke": "Volume",
+    # Displays ueber den Encodern (oled.py)
+    "E1 Osc Hülle": "E1 Osc Env",
+    "Seite 1": "Pg 1",
+    "Seite 2": "Pg 2",
+    "Halten": "Hold",
+    "Drücken: laden": "Press: load",
+    "Osc 1 Welle": "Osc 1 wave",
+    "Osc 2 Welle": "Osc 2 wave",
+    "Osc 1 Oktave": "Osc 1 octave",
+    "Osc 2 Oktave": "Osc 2 octave",
+    "LFO Welle": "LFO wave",
+    "LFO Ziel": "LFO target",
+    "LFO Tiefe": "LFO depth",
+    "Noise Farbe": "Noise color",
+    "Arp Muster": "Arp pattern",
+    "Arp Teilung": "Arp division",
+    "Arp Oktaven": "Arp octaves",
     # Gruppen (params.GROUP_LABELS)
     "Oszillator 1": "Oscillator 1",
     "Oszillator 2": "Oscillator 2",
