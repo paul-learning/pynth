@@ -43,8 +43,9 @@ def test_init_skript_zeichnet_und_startet_immer_init(tmp_path):
     (dev / "i2c-5").touch()                          # Bus 6 fehlt: wird nach kurzem Warten uebersprungen
     logo = tmp_path / "bootlogo.txt"
     logo.write_text(splash.bootlogo_lines())
+    kmsg = tmp_path / "kmsg"
     env = {"PYNTH_PATH": f"{bin_}:/usr/bin:/bin", "PYNTH_BOOTLOGO": str(logo), "PYNTH_DEV": str(dev),
-           "PYNTH_INIT": str(bin_ / "init")}
+           "PYNTH_INIT": str(bin_ / "init"), "PYNTH_KMSG": str(kmsg)}
     r = subprocess.run(["sh", str(DEPLOY / "pynth-bootlogo.sh"), "splash", "quiet"], env=env, timeout=20)
     assert r.returncode == 0
     for _ in range(100):                             # Zeichnen laeuft im Hintergrund weiter
@@ -55,7 +56,13 @@ def test_init_skript_zeichnet_und_startet_immer_init(tmp_path):
     assert "init splash quiet" in calls             # Argumente des Kernels gehen an init
     sent = [c.split() for c in calls if c.startswith("i2ctransfer")]
     assert len(sent) == 1 + 2 * oled.PAGES and all(c[2] == "5" for c in sent), calls
-    assert sent[1][3] == "w129@0x3c" or sent[1][3] == "w4@0x3c"
+    assert [c[3] for c in sent[:3]] == ["w24@0x3c", "w4@0x3c", "w129@0x3c"]
+    for _ in range(100):                             # Bus 6 fehlt: nach 2 s im Kernel-Log gemeldet
+        if kmsg.exists() and "Logo fertig" in kmsg.read_text():
+            break
+        subprocess.run(["sleep", "0.05"])
+    text = kmsg.read_text()
+    assert "pynth-bootlogo: start" in text and "Bus 5 da" in text and "Bus 6 fehlt" in text
 
 
 def test_init_skript_ohne_logo_startet_nur_init(tmp_path):
