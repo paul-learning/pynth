@@ -467,6 +467,14 @@ Display 1 gehört zu Encoder 1, Display 2 zu Encoder 2.
   `sudo systemctl disable pynth-splash`. Früher als nach etwa 5–8 s geht es nicht: vorher laufen
   Firmware und Kernel, die Busse 5/6 entstehen erst mit dem Kernel (i2c-gpio). Wann das Bild kam,
   steht im Log: `journalctl -b -u pynth-splash` („Startbild sichtbar, … s nach dem Einschalten“).
+* **Logo noch früher (freiwillig)**: `sudo bash /home/pynth/pynth/deploy/install-bootlogo.sh` zeigt
+  das pynth-Logo als Standbild schon etwa 1 s nach dem Kernel (rund 8 s nach dem Einschalten statt
+  ~16 s), noch bevor systemd läuft: Der Kernel startet zuerst `deploy/pynth-bootlogo.sh` (`init=` in
+  `cmdline.txt`), das zeichnet mit `i2ctransfer` (Paket `i2c-tools`) im Hintergrund und startet sofort
+  systemd wie sonst. Danach geht die Animation ohne neues Aufdecken weiter. Rückgängig: `--undo`.
+  Startet der Pi danach nicht, am PC in `cmdline.txt` auf der Boot-Partition
+  ` init=/usr/local/lib/pynth/bootlogo.sh` löschen (Sicherung daneben: `cmdline.txt.vor-bootlogo`).
+  Nach einem Update, das das Startbild ändert, nochmal ausführen.
 * **Verkabelung** (3,3 V, nicht 5 V):
 
   | Gerät | SDA / SCL | Pins | Strom | Bus |
