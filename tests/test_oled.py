@@ -71,7 +71,7 @@ def test_kuerzel_fuer_jeden_regler_der_belegung():
 def test_seite_und_werte_als_spalten():
     ps = ParamStore()
     sc = oled.scene(unit_view(ps), 1, ps)
-    assert sc[:3] == ("knobs", "E1 OSC HUELLE", "GRUEN")
+    assert sc[:3] == ("knobs", "E1 Osc Env", "Pg 1")
     labels = [c[0] for c in sc[3]]
     assert labels == ["OS1", "OS2", "DET", "NOI", "ATK", "DEC", "SUS", "REL"]
     ps.set("mix.osc1", 1.0)
@@ -80,17 +80,17 @@ def test_seite_und_werte_als_spalten():
     empty = oled.scene(unit_view(ps), 1, ps)[3][0][1]
     assert full[1] > empty[1]
     red = oled.scene(unit_view(ps, "red", 1), 2, ps)
-    assert red[1:3] == ("E2 ARP PRESET", "ROT") and red[3][7][0] == "PRE"
+    assert red[1:3] == ("E2 Arp Preset", "Pg 2") and red[3][7][0] == "PRE"
 
 
 def test_gehalten_zeigt_gedrueckt_drehen():
     ps = ParamStore()
     sc = oled.scene(unit_view(ps, held=0), 1, ps)
-    assert sc[2] == "HALTEN"
+    assert sc[2] == "Hold"
     assert [c[0] for c in sc[3]][:5] == ["WV1", "WV2", "OC1", "OC2", "BAR"]
     assert sc[3][5][0] == "-" and sc[3][5][1] is None
     # Knopf ohne gedrueckt drehen (Stop): normale Belegung bleibt
-    assert oled.scene(unit_view(ps, held=5), 1, ps)[2] == "GRUEN"
+    assert oled.scene(unit_view(ps, held=5), 1, ps)[2] == "Pg 1"
 
 
 def test_gedreht_gross_dann_wieder_spalten():
@@ -101,7 +101,7 @@ def test_gedreht_gross_dann_wieder_spalten():
     assert sc[0] == "big" and sc[3:5] == ("Cutoff", "2.5k Hz")
     assert oled.scene(v, 2, ps, touched=("filter.cutoff", 10.0), now=10.0 + oled.TOUCH_SHOW + 0.1)[0] == "knobs"
     pre = oled.scene({**v, "preset": "Warm Pad"}, 2, ps, touched=("@preset", 1.0), now=1.0)
-    assert pre[3:5] == ("PRESET", "Warm Pad")
+    assert pre[3:5] == ("Preset", "Warm Pad")
 
 
 def test_werte_kurz():
@@ -109,17 +109,17 @@ def test_werte_kurz():
     p = ps.params
     assert oled.fmt(p["env.attack"], 0.01) == "10 ms"
     assert oled.fmt(p["env.release"], 2.5) == "2.50 s"
-    assert oled.fmt(p["voice.transpose"], -3) == "-3 HT"
+    assert oled.fmt(p["voice.transpose"], -3) == "-3 st"
     assert oled.fmt(p["filter.env_amount"], 0.5) == "+50"
     assert oled.fmt(p["mix.osc1"], 0.6) == "60"
-    assert oled.fmt(p["lfo.target"], "pitch") == "Tonhöhe"
+    assert oled.fmt(p["lfo.target"], "pitch") == "Pitch"
     assert oled.fmt(p["looper.bpm"], 120) == "120 BPM"
 
 
 def test_ohne_einheit_hinweis_und_bild():
     ps = ParamStore()
     sc = oled.scene(None, 2, ps)
-    assert sc == ("msg", "ENCODER 2", "NICHT VERBUNDEN")
+    assert sc == ("msg", "Encoder 2", "not connected")
     f = oled.render(sc)
     assert any(f.buf)
     # Kopfzeile invertiert, Balken gezeichnet
@@ -198,3 +198,19 @@ def test_displays_tick_und_verdrahtung():
     args = SimpleNamespace(displays=())
     assert build_displays(args, object(), ps) is None                      # --displays off
     assert build_displays(SimpleNamespace(displays=None), None, ps) is None  # keine Encoder
+
+
+def test_alle_display_texte_englisch():
+    """Jeder deutsche Text, den ein Display zeigen kann, hat einen englischen Eintrag (wie test_i18n)."""
+    from pynth import i18n
+    from pynth.params import PARAMS
+
+    def known(t):
+        return t in i18n.EN or t in i18n.SAME
+    texts = [*oled.TITLES.values(), *oled.PAGE_TAGS.values(), "Halten", "nicht verbunden", "Drücken: laden",
+             *oled.LONG.values()]
+    for p in PARAMS:
+        if p.id in oled.SHORT and p.id not in oled.LONG:
+            texts.append(p.label)
+        texts += [str(x) for x in p.labels]
+    assert [t for t in texts if not known(t)] == []
