@@ -19,13 +19,6 @@ KMSG=${PYNTH_KMSG:-/dev/kmsg}
 # Meldungen ins Kernel-Log (mit Zeit seit dem Einschalten): dmesg | grep pynth-bootlogo
 say() { echo "pynth-bootlogo: $*" >> "$KMSG" 2>/dev/null; }
 
-# /dev: haengt der Kernel devtmpfs nicht selbst ein, gibt es dort vor systemd weder /dev/i2c-N noch
-# /dev/kmsg. Dann hier einhaengen (systemd nimmt das vorhandene, wie bei CONFIG_DEVTMPFS_MOUNT).
-# Im Vordergrund, damit es nicht mit systemd um /dev rennt; Fehler egal.
-if [ -r "$LOGO" ] && [ -z "${PYNTH_DEV:-}" ] && ! mountpoint -q /dev 2>/dev/null; then
-    mount -t devtmpfs devtmpfs /dev 2>/dev/null
-fi
-
 if [ -r "$LOGO" ]; then
     (
         # Bus-Treiber laden: i2c-gpio legt die Busse aus config.txt an, i2c-dev die /dev/i2c-N
