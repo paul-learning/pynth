@@ -50,6 +50,7 @@ from . import app
 from .app import ROOT
 from .datadir import default_dir, prepare
 from .encoders import parse_units
+from .oled import parse_buses
 from .engine import Engine
 from .leds import StatusLed
 from .params import ParamStore
@@ -106,6 +107,9 @@ def parse_args():
                          "Bus 3 bzw. 1 und Bus 4, wenn eingerichtet, je 0x41; 'off' = aus). Ohne Einheit laeuft pynth normal")
     ap.add_argument("--i2c-bus", type=int, default=None,
                     help="I2C-Bus fuer Encoder ohne Bus in --encoders (Standard: 3, wenn eingerichtet, sonst 1)")
+    ap.add_argument("--displays", type=parse_buses, default=None, metavar="BUS",
+                    help="OLEDs (SH1106, 0x3C) ueber Encoder 1, 2 als I2C-Busse, z.B. 5,6 (Standard: 5 und 6, "
+                         "wenn eingerichtet; 'off' = aus). Ohne Display laeuft pynth normal")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args()
 

@@ -438,8 +438,9 @@ class EncoderBinding:
     """Ereignisse der Einheiten -> Regler, Looper, Presets nach LAYOUT. Einheit i nimmt die Belegung
     von Encoder i+1 (nur eine Einheit: die von Encoder 1)."""
 
-    def __init__(self, controller, panic=None, presets=None, load_preset=None):
+    def __init__(self, controller, panic=None, presets=None, load_preset=None, clock=time.monotonic):
         self.c = controller
+        self.clock = clock
         self.panic = panic or (lambda: None)          # alle Noten aus (engine.panic)
         self.presets = presets or (lambda: [])        # () -> Preset-Namen
         self.load_preset = load_preset or (lambda name: None)
@@ -449,6 +450,7 @@ class EncoderBinding:
         self._bars_rest: dict = {}                    # Einheit -> angefangene Raste (Takte)
         self._last_on: dict = {}                      # Regler -> letzter Wert vor "aus" (TOGGLE)
         self._preset: str | None = None               # beim Blaettern gewaehltes Preset
+        self.touched: dict = {}                       # Einheit -> (zuletzt gedreht, Zeit): Displays (oled.py)
 
     def page(self, unit: Unit) -> str:
         return self._page.get(unit.index, "green")
@@ -488,6 +490,8 @@ class EncoderBinding:
 
     # ----------------------------- Drehen -----------------------------
     def _turn(self, unit: Unit, what, detents: float):
+        if what:
+            self.touched[unit.index] = ("looper.bars" if what == BARS else what, self.clock())
         if what == BARS:                                # eine Raste = ein Takt
             rest = self._bars_rest.get(unit.index, 0.0) + detents
             n = int(rest)
