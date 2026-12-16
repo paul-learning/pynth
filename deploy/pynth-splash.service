@@ -18,6 +18,9 @@ Type=simple
 User=pynth
 WorkingDirectory=/home/pynth/pynth
 # -S: ohne site/venv-Pakete (nur stdlib + pynth/oled.py), startet so schneller
+# Treiber der Display-Busse gleich selbst laden (als root, "+"; "-": Fehler egal), statt zu warten,
+# bis udev und systemd-modules-load sie beim Booten laden: dann gibt es /dev/i2c-5/6 frueher.
+ExecStartPre=-+/sbin/modprobe -a i2c-dev i2c-gpio
 ExecStart=/home/pynth/pynth_venv/bin/python -S -m pynth.splash
 Nice=10
 Restart=no

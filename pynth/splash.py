@@ -181,22 +181,35 @@ def run(buses=None, max_seconds: float = MAX_SECONDS, clock=time.monotonic, slee
     start = clock()
     log.info("Startbild gestartet, %.1f s nach dem Einschalten", uptime())
     want = tuple(buses) if buses is not None else oled.BUSES
-    found: tuple = ()
-    while not stopping and clock() - start < WAIT_FOR_BUS:     # Busse kommen beim Booten erst nach und nach
-        found = tuple(b for b in want if _usable(f"/dev/i2c-{b}", exists, access))
-        if len(found) == len(want):
-            break
-        sleep(0.1)
-    if found:
-        log.info("Busse %s bereit, %.1f s nach dem Einschalten", found, uptime())
-    else:
+    seen: dict = {}                                      # Bus -> Zeit seit Einschalten, als /dev/i2c-N kam
+    screens: list = []
+
+    def add_ready():
+        """Busse, die jetzt da und beschreibbar sind, als Display dazunehmen (jedes fuer sich)."""
+        for i, b in enumerate(want):
+            if any(s.bus == b for s in screens):
+                continue
+            path = f"/dev/i2c-{b}"
+            if b not in seen and exists(path):
+                seen[b] = uptime()
+            if _usable(path, exists, access):
+                log.info("Bus %d da nach %.1f s, beschreibbar nach %.1f s (seit dem Einschalten)",
+                         b, seen.get(b, -1.0), uptime())
+                screens.append(oled.Screen(i, b, factory, backoff=RETRY))
+
+    while not stopping and clock() - start < WAIT_FOR_BUS and not screens:
+        add_ready()                                      # Busse kommen beim Booten erst nach und nach
+        if not screens:
+            sleep(0.05)
+    if not screens:
         log.info("Keine Display-Busse %s (nicht eingerichtet oder keine Rechte), Startbild endet", want)
-    screens = [oled.Screen(i, b, factory, backoff=RETRY) for i, b in enumerate(found)]
     n = 0
     shown = False
     try:
         while screens and not stopping and clock() - start < max_seconds:
             t = clock()
+            if len(screens) < len(want) and t - start < WAIT_FOR_BUS:
+                add_ready()                              # das zweite Display kommt etwas spaeter
             for s in screens:
                 s.show(("splash", s.index, n), t)
             if not shown and any(s.online for s in screens):
