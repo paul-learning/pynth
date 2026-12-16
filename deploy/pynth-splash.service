@@ -21,6 +21,9 @@ WorkingDirectory=/home/pynth/pynth
 # Treiber der Display-Busse gleich selbst laden (als root, "+"; "-": Fehler egal), statt zu warten,
 # bis udev und systemd-modules-load sie beim Booten laden: dann gibt es /dev/i2c-5/6 frueher.
 ExecStartPre=-+/sbin/modprobe -a i2c-dev i2c-gpio
+# Rechte gleich setzen (Gruppe i2c, wie die udev-Regel). Sonst wartet das Startbild auf udev, wenn die
+# Busse schon vor udev da waren (z.B. durch deploy/pynth-bootlogo.sh), am Pi bis ~17 s.
+ExecStartPre=-+/bin/sh -c 'for d in /dev/i2c-5 /dev/i2c-6; do [ -e "$$d" ] && chgrp i2c "$$d" && chmod g+rw "$$d"; done; true'
 ExecStart=/home/pynth/pynth_venv/bin/python -S -m pynth.splash
 Nice=10
 Restart=no
