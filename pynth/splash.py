@@ -30,6 +30,9 @@ WAIT_FOR_BUS = 30.0             # s: /dev/i2c-N und die Rechte darauf (udev, Gru
 RETRY = (0.3, 1.0)              # Display antwortet (noch) nicht: schnell neu versuchen, nicht wie pynth bis 30 s
 PID_FILE = "/dev/shm/pynth-splash.pid"
 REVEAL = 12                     # Bilder, bis "pynth" ganz aufgedeckt ist (2 s)
+# Standbild noch vor systemd (deploy/pynth-bootlogo.sh, als init= im Kernel-Aufruf): Bytes je Display,
+# erzeugt von bootlogo_lines(). Gibt es die Datei, war das Logo schon da: kein Aufdecken mehr.
+BOOTLOGO = "/usr/local/lib/pynth/bootlogo.txt"
 
 # "pynth" in Kleinbuchstaben, 5 x 9 (Unterlaengen fuer p und y), 3-fach gross
 _LOGO = {
@@ -163,6 +166,21 @@ def _usable(path: str, exists=os.path.exists, access=os.access) -> bool:
     return exists(path) and access(path, os.R_OK | os.W_OK)
 
 
+def bootlogo_lines(buses=oled.BUSES) -> str:
+    """Standbild fuer deploy/pynth-bootlogo.sh: je Zeile "BUS ANZAHL 0x.. 0x.." = ein I2C-Schreibzugriff
+    (i2ctransfer). Je Display: Einrichten (wie oled.INIT), dann 8 Seiten (Adresse setzen, 128 Bytes).
+    Das Bild ist das erste fertige Bild des Startbilds, so geht es nahtlos weiter."""
+    out = []
+    for i, bus in enumerate(buses):
+        frame = draw(i, REVEAL if i % 2 == 0 else 0)
+        writes = [bytes([0x00, *oled.INIT])]
+        for p in range(oled.PAGES):
+            writes.append(bytes([0x00, 0xB0 | p, oled.COL_OFFSET & 0x0F, 0x10 | (oled.COL_OFFSET >> 4)]))
+            writes.append(b"\x40" + frame.page(p))
+        out += [f"{bus} {len(w)} " + " ".join(f"0x{b:02x}" for b in w) for w in writes]
+    return "\n".join(out) + "\n"
+
+
 def run(buses=None, max_seconds: float = MAX_SECONDS, clock=time.monotonic, sleep=time.sleep,
         factory=oled.SH1106, pid_file: str = PID_FILE, exists=os.path.exists, access=os.access) -> int:
     """Animation, bis SIGTERM kommt (pynth uebernimmt) oder max_seconds vorbei sind. Gibt die Zahl der
@@ -203,7 +221,7 @@ def run(buses=None, max_seconds: float = MAX_SECONDS, clock=time.monotonic, slee
             sleep(0.05)
     if not screens:
         log.info("Keine Display-Busse %s (nicht eingerichtet oder keine Rechte), Startbild endet", want)
-    n = 0
+    n = n0 = REVEAL if exists(BOOTLOGO) else 0          # Logo stand schon da: nicht nochmal aufdecken
     shown = False
     try:
         while screens and not stopping and clock() - start < max_seconds:
@@ -229,9 +247,13 @@ def run(buses=None, max_seconds: float = MAX_SECONDS, clock=time.monotonic, slee
                 os.unlink(pid_file)
         except OSError:
             pass
-    return n
+    return n - n0
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["--bootlogo"]:                   # fuer deploy/install-bootlogo.sh
+        sys.stdout.write(bootlogo_lines())
+        sys.exit(0)
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")    # Zeit setzt das Journal
     run()
