@@ -70,7 +70,8 @@ def test_run_endet_nach_zeit_und_schaltet_aus(tmp_path):
     log, clock = [], Clock()
     pid = tmp_path / "splash.pid"
     n = splash.run(buses=(5, 6), max_seconds=2.0, clock=clock, sleep=clock.sleep,
-                   factory=lambda bus: FakeDev(bus, log), pid_file=str(pid), exists=lambda p: True)
+                   factory=lambda bus: FakeDev(bus, log), pid_file=str(pid), exists=lambda p: True,
+                   access=lambda p, m: True)
     assert 8 <= n <= 14                                       # ~6 Bilder/s
     assert ("cmd", 5, oled.DISPLAY_OFF) in log and ("cmd", 6, oled.DISPLAY_OFF) in log
     assert not pid.exists()
@@ -94,7 +95,7 @@ def test_sigterm_beendet_run(tmp_path):
     old = signal.getsignal(signal.SIGTERM)
     try:
         n = splash.run(buses=(5,), clock=clock, sleep=sleep, factory=lambda bus: FakeDev(bus, log),
-                       pid_file=str(tmp_path / "p"), exists=lambda p: True)
+                       pid_file=str(tmp_path / "p"), exists=lambda p: True, access=lambda p, m: True)
     finally:
         signal.signal(signal.SIGTERM, old)
     assert 0 < n < 20 and log[-1] == ("cmd", 5, oled.DISPLAY_OFF)
@@ -117,3 +118,23 @@ def test_stop_beendet_laufendes_startbild(tmp_path):
         assert other.poll() is None
     finally:
         other.kill()
+
+
+def test_wartet_auf_rechte_und_versucht_schnell_neu(tmp_path):
+    """Beim Booten: Bus erst ohne Rechte (udev), dann antwortet das Display kurz nicht. Das Startbild
+    muss trotzdem nach Sekundenbruchteilen da sein (nicht erst nach pynths Pausen bis 30 s)."""
+    log, clock = [], Clock()
+    tries = []
+
+    def factory(bus):
+        tries.append(clock.t)
+        if len(tries) < 3:
+            raise OSError(121, "Remote I/O error")
+        return FakeDev(bus, log)
+
+    n = splash.run(buses=(5,), max_seconds=5.0, clock=clock, sleep=clock.sleep, factory=factory,
+                   pid_file=str(tmp_path / "p"), exists=lambda p: True,
+                   access=lambda p, m: clock.t > 1.0)
+    assert tries[0] > 1.0                                   # erst mit Rechten geoeffnet
+    first_page = next(i for i, x in enumerate(log) if x[0] == "page")
+    assert first_page >= 0 and tries[-1] - tries[0] < 1.5 and n > 0

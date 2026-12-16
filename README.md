@@ -464,7 +464,9 @@ Display 1 gehört zu Encoder 1, Display 2 zu Encoder 2.
   `pynth/splash.py`, nur Python ohne Zusatzpakete), der früh startet. pynth beendet ihn, sobald es
   die Displays übernimmt. Er braucht wenig CPU (6 Bilder/s, nur geänderte Spalten, nice 10).
   Einrichten: `sudo bash /home/pynth/pynth/deploy/install-system.sh`; aus:
-  `sudo systemctl disable pynth-splash`.
+  `sudo systemctl disable pynth-splash`. Früher als nach etwa 5–8 s geht es nicht: vorher laufen
+  Firmware und Kernel, die Busse 5/6 entstehen erst mit dem Kernel (i2c-gpio). Wann das Bild kam,
+  steht im Log: `journalctl -b -u pynth-splash` („Startbild sichtbar, … s nach dem Einschalten“).
 * **Verkabelung** (3,3 V, nicht 5 V):
 
   | Gerät | SDA / SCL | Pins | Strom | Bus |

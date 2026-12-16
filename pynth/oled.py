@@ -485,8 +485,9 @@ class SH1106:
 class Screen:
     """Zustand eines Displays: was zuletzt drauf ist, Fehler, Schlafen. Ohne Thread testbar."""
 
-    def __init__(self, index: int, bus: int, factory=SH1106):
+    def __init__(self, index: int, bus: int, factory=SH1106, backoff=(BACKOFF_START, BACKOFF_MAX)):
         self.index, self.bus = index, bus                   # index 0 = Display 1 (Encoder 1)
+        self.backoff = backoff                              # (erste Pause, laengste Pause) nach Fehlern
         self._factory = factory
         self.dev = None
         self.pages: list | None = None                     # zuletzt geschriebene Seiten; None = alles neu
@@ -542,7 +543,7 @@ class Screen:
 
     def _failed(self, e: OSError, now: float):
         self.failures += 1
-        wait = min(BACKOFF_MAX, BACKOFF_START * 2 ** min(self.failures - 1, 10))
+        wait = min(self.backoff[1], self.backoff[0] * 2 ** min(self.failures - 1, 10))
         self.retry_at = now + wait
         if self.online:
             log.warning("%s antwortet nicht mehr (%s), neuer Versuch in %.0f s", self.name(), e, wait)

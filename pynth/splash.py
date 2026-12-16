@@ -13,6 +13,7 @@ zeichnet pynth. Ohne pynth endet das Startbild nach MAX_SECONDS und schaltet die
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import signal
@@ -20,9 +21,13 @@ import time
 
 from . import oled
 
+log = logging.getLogger("pynth.splash")
+
 FPS = 6
 MAX_SECONDS = 180.0             # wie TimeoutStartSec in pynth.service
-WAIT_FOR_BUS = 20.0             # s: /dev/i2c-N und die Rechte darauf kommen beim Booten erst nach und nach
+WAIT_FOR_BUS = 30.0             # s: /dev/i2c-N und die Rechte darauf (udev, Gruppe i2c) kommen beim Booten
+                                # erst nach und nach
+RETRY = (0.3, 1.0)              # Display antwortet (noch) nicht: schnell neu versuchen, nicht wie pynth bis 30 s
 PID_FILE = "/dev/shm/pynth-splash.pid"
 REVEAL = 12                     # Bilder, bis "pynth" ganz aufgedeckt ist (2 s)
 
@@ -144,8 +149,22 @@ def stop(wait: float = 2.0, pid_file: str = PID_FILE, sleep=time.sleep) -> bool:
     return True
 
 
+def uptime() -> float:
+    """Sekunden seit dem Einschalten (fuers Log: wann das Startbild kam)."""
+    try:
+        with open("/proc/uptime") as fh:
+            return float(fh.read().split()[0])
+    except (OSError, ValueError):
+        return -1.0
+
+
+def _usable(path: str, exists=os.path.exists, access=os.access) -> bool:
+    """Bus da und beschreibbar (die Gruppe i2c setzt udev erst etwas nach dem Anlegen)."""
+    return exists(path) and access(path, os.R_OK | os.W_OK)
+
+
 def run(buses=None, max_seconds: float = MAX_SECONDS, clock=time.monotonic, sleep=time.sleep,
-        factory=oled.SH1106, pid_file: str = PID_FILE, exists=os.path.exists) -> int:
+        factory=oled.SH1106, pid_file: str = PID_FILE, exists=os.path.exists, access=os.access) -> int:
     """Animation, bis SIGTERM kommt (pynth uebernimmt) oder max_seconds vorbei sind. Gibt die Zahl der
     Bilder zurueck."""
     stopping = []
@@ -160,23 +179,34 @@ def run(buses=None, max_seconds: float = MAX_SECONDS, clock=time.monotonic, slee
     except OSError:
         pass
     start = clock()
+    log.info("Startbild gestartet, %.1f s nach dem Einschalten", uptime())
     want = tuple(buses) if buses is not None else oled.BUSES
     found: tuple = ()
     while not stopping and clock() - start < WAIT_FOR_BUS:     # Busse kommen beim Booten erst nach und nach
-        found = oled.resolve_buses(want, exists)
+        found = tuple(b for b in want if _usable(f"/dev/i2c-{b}", exists, access))
         if len(found) == len(want):
             break
-        sleep(0.2)
-    screens = [oled.Screen(i, b, factory) for i, b in enumerate(found)]
+        sleep(0.1)
+    if found:
+        log.info("Busse %s bereit, %.1f s nach dem Einschalten", found, uptime())
+    else:
+        log.info("Keine Display-Busse %s (nicht eingerichtet oder keine Rechte), Startbild endet", want)
+    screens = [oled.Screen(i, b, factory, backoff=RETRY) for i, b in enumerate(found)]
     n = 0
+    shown = False
     try:
         while screens and not stopping and clock() - start < max_seconds:
             t = clock()
             for s in screens:
                 s.show(("splash", s.index, n), t)
+            if not shown and any(s.online for s in screens):
+                shown = True
+                log.info("Startbild sichtbar, %.1f s nach dem Einschalten", uptime())
             n += 1
             sleep(max(0.0, 1.0 / FPS - (clock() - t)))
     finally:
+        log.info("Startbild endet (%s), %.1f s nach dem Einschalten",
+                 "pynth uebernimmt" if stopping else "Zeit um" if screens else "keine Displays", uptime())
         for s in screens:
             s.off()                                     # dunkel; pynth zeichnet danach neu (init schaltet an)
         try:
@@ -190,4 +220,5 @@ def run(buses=None, max_seconds: float = MAX_SECONDS, clock=time.monotonic, slee
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")    # Zeit setzt das Journal
     run()
