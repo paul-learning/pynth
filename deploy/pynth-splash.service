@@ -5,9 +5,11 @@
 #   Aus: sudo systemctl disable pynth-splash
 [Unit]
 Description=Pynth Startbild auf den Displays
-# So frueh wie moeglich: nur Dateisystem und Kernel-Module (i2c-dev) abwarten, nicht das Netz
+# So frueh wie moeglich: auf nichts warten. Nicht auf local-fs.target (wartet u.a. auf fsck und
+# das Einhaengen von /boot/firmware, beim Booten oft viele Sekunden) und nicht auf
+# systemd-modules-load (i2c-dev): das Startbild liest nur von / (schon da) und wartet selbst, bis
+# /dev/i2c-5/6 da und beschreibbar sind. Das Journal ordnet systemd von selbst davor.
 DefaultDependencies=no
-After=local-fs.target systemd-modules-load.service
 Conflicts=shutdown.target
 Before=shutdown.target
 
