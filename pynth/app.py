@@ -93,6 +93,7 @@ class App:
     audio: object = None             # AudioOut (audiodev.py) oder None (--no-audio)
     recorder: Recorder | None = None     # Mehrspur-Aufnahme (recorder.py)
     encoders: object = None          # EncoderPoller (encoders.py) oder None (kein I2C / --encoders off)
+    displays: object = None          # Displays (oled.py) ueber den Encodern oder None
     clock_out: object = None         # ClockOut (clockout.py, Pi als MIDI-Clock-Master) oder None (--no-midi)
 
     @property
@@ -178,6 +179,7 @@ def build(args) -> App:
                                  latency=lambda: audio_info.get("latency_ms", 0) / 1000.0)
     app.encoders = build_encoders(args, controller, panic=engine.panic, presets=presets, params=params,
                                   on_view=lambda v: bus.publish(events.ENCODERS, v))
+    app.displays = build_displays(args, app.encoders, params)
     app.recorder = Recorder(data / "recordings", args.samplerate,
                             publish=lambda info: bus.publish(events.RECORDER, info),
                             inputs=lambda: app.audio.open_inputs() if app.audio else 0)
@@ -197,6 +199,20 @@ def build_encoders(args, controller, panic=None, on_view=None, presets=None, par
         presets=presets.list if presets else None,
         load_preset=(lambda name: params.load_flat(presets.load(name), name)) if presets and params else None)
     return encoders.EncoderPoller(units, binding, on_view=on_view)
+
+
+def build_displays(args, poller, params):
+    """OLEDs ueber den Encodern (oled.py, #141): Display 1 an Bus 5, Display 2 an Bus 6, soweit
+    eingerichtet (--displays). None ohne Encoder (nichts zu zeigen) oder ohne Bus."""
+    from . import oled
+    buses = oled.resolve_buses(getattr(args, "displays", None))
+    if not buses or poller is None:
+        if buses:
+            log.info("Displays an Bus %s, aber keine Encoder: Displays bleiben aus", buses)
+        return None
+    binding = poller.on_event
+    return oled.Displays(buses, poller.view, params,
+                         touched=lambda i: getattr(binding, "touched", {}).get(i))
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
@@ -367,6 +383,8 @@ def run(app: App, led, log_startup):
     threading.Thread(target=report, name="looper-report", daemon=True).start()
     if app.encoders:                                   # eigener Thread, nie im Audio-Thread
         app.encoders.start()
+    if app.displays:                                   # eigener Thread, zeichnet nur bei Aenderung
+        app.displays.start()
     if app.clock_out:
         app.clock_out.start()
     while not stop.wait(5.0):                          # alle 5 s Zustand sichern, falls geaendert
@@ -377,6 +395,8 @@ def run(app: App, led, log_startup):
         if app.audio:                                  # zu viele Underruns: groesserer Puffer
             app.audio.check_underruns(app.engine.stats["underruns"], time.monotonic())
     log.info("Beende ...")
+    if app.displays:
+        app.displays.stop()
     if app.encoders:
         app.encoders.stop()
     if app.recorder:

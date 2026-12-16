@@ -444,6 +444,40 @@ von Encoder 1.
   `i2cdetect -y 3` zeigt `41`. Bleibt die Tabelle leer, fehlen Pull-ups an SDA/SCL: je 4,7 kΩ nach
   3,3 V (Pin 1).
 
+### Displays über den Encodern (2× SH1106 OLED, 128×64)
+
+Über jeder Encoder-Einheit ein 1,3"-OLED (Chip **SH1106**, nicht SSD1306: damit gibt es nur Schnee),
+Adresse `0x3C` fest, darum jedes an einem eigenen Software-I2C-Bus (Issue #141, `pynth/oled.py`).
+Display 1 gehört zu Encoder 1, Display 2 zu Encoder 2.
+
+* **Normal**: oben die Seite (z.B. „E1 OSC HUELLE“, rechts GRUEN/ROT), darunter 8 Spalten in der
+  Reihenfolge der Knöpfe: Balken mit dem Wert (Auswahl-Regler als Stufe), darunter ein Kürzel
+  (OS1, CUT, …). Ist ein Regler „an“ (LFO, Delay, Hall, Click, Arp), ist sein Kürzel invertiert.
+* **Knopf gedrückt halten**: die „gedrückt drehen“-Belegung, oben steht HALTEN.
+* **Gerade gedreht**: 1,5 s lang der Regler groß mit Namen, Wert (z.B. „2.5K HZ“) und Balken; am
+  Preset-Knopf das gewählte Preset („DRUECKEN: LADEN“).
+* Ohne Einheit: „ENCODER 2 NICHT VERBUNDEN“. Nach 10 min ohne Änderung geht das Display aus (OLEDs
+  brennen ein), die nächste Änderung weckt es. Beim Beenden geht es aus.
+* **Verkabelung** (3,3 V, nicht 5 V):
+
+  | Gerät | SDA / SCL | Pins | Strom | Bus |
+  |---|---|---|---|---|
+  | Display 1 | GPIO16 / GPIO26 | 36 / 37 | 3,3V Pin 1 | 5 |
+  | Display 2 | GPIO24 / GPIO25 | 18 / 22 | 3,3V Pin 17 | 6 |
+
+  GND jeweils auf einen freien GND-Pin. In `/boot/firmware/config.txt`:
+
+  ```
+  dtoverlay=i2c-gpio,bus=5,i2c_gpio_sda=16,i2c_gpio_scl=26,i2c_gpio_delay_us=5
+  dtoverlay=i2c-gpio,bus=6,i2c_gpio_sda=24,i2c_gpio_scl=25,i2c_gpio_delay_us=5
+  ```
+
+  Prüfen: `i2cdetect -y 5` und `-y 6` zeigen je `3c`.
+* pynth nimmt Bus 5 und 6 von selbst, wenn es sie gibt; selbst festlegen: `--displays 5,6`, aus:
+  `--displays off`. Kein Zusatzpaket (kein luma.oled): pynth schreibt `/dev/i2c-N` direkt mit
+  `os.write`, im eigenen Thread, nur die geänderten Zeilen. Fehlt ein Display, läuft pynth normal
+  weiter und versucht es später wieder (2 s bis 30 s).
+
 ## WLAN: Hotspot und WLAN-Wechsel
 
 Damit die Web-UI auch ohne Router/Internet erreichbar ist:
