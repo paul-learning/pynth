@@ -207,6 +207,8 @@ def build_displays(args, poller, params):
     from . import oled
     buses = oled.resolve_buses(getattr(args, "displays", None))
     if not buses or poller is None:
+        from . import splash
+        splash.stop(wait=0)                            # Startbild beim Booten aus, es zeigt sonst niemand etwas
         if buses:
             log.info("Displays an Bus %s, aber keine Encoder: Displays bleiben aus", buses)
         return None

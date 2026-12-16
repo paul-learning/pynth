@@ -1,0 +1,24 @@
+# Startbild auf den beiden Displays ueber den Encodern, solange der Pi und pynth hochfahren (pynth/splash.py).
+# Installiert und aktiviert von deploy/install-system.sh. pynth beendet es, sobald es die Displays
+# uebernimmt; ohne pynth endet es nach 3 min und schaltet die Displays aus. Ohne Displays endet es gleich.
+#   Logs: journalctl -u pynth-splash
+#   Aus: sudo systemctl disable pynth-splash
+[Unit]
+Description=Pynth Startbild auf den Displays
+# So frueh wie moeglich: nur Dateisystem und Kernel-Module (i2c-dev) abwarten, nicht das Netz
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+User=pynth
+WorkingDirectory=/home/pynth/pynth
+# -S: ohne site/venv-Pakete (nur stdlib + pynth/oled.py), startet so schneller
+ExecStart=/home/pynth/pynth_venv/bin/python -S -m pynth.splash
+Nice=10
+Restart=no
+
+[Install]
+WantedBy=sysinit.target

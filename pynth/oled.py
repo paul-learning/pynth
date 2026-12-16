@@ -233,6 +233,36 @@ class Frame:
         self.fill(x, y, 1, h)
         self.fill(x + w - 1, y, 1, h)
 
+    def line(self, x0: int, y0: int, x1: int, y1: int, on: bool = True):
+        """Linie (Bresenham)."""
+        dx, dy = abs(x1 - x0), -abs(y1 - y0)
+        sx, sy = (1 if x0 < x1 else -1), (1 if y0 < y1 else -1)
+        err = dx + dy
+        while True:
+            self.pixel(x0, y0, on)
+            if x0 == x1 and y0 == y1:
+                return
+            e2 = 2 * err
+            if e2 >= dy:
+                err += dy
+                x0 += sx
+            if e2 <= dx:
+                err += dx
+                y0 += sy
+
+    def circle(self, cx: int, cy: int, r: int, on: bool = True):
+        """Kreislinie (Mittelpunkt-Verfahren)."""
+        x, y, err = r, 0, 1 - r
+        while x >= y:
+            for px, py in ((x, y), (y, x), (-y, x), (-x, y), (-x, -y), (-y, -x), (y, -x), (x, -y)):
+                self.pixel(cx + px, cy + py, on)
+            y += 1
+            if err < 0:
+                err += 2 * y + 1
+            else:
+                x -= 1
+                err += 2 * (y - x) + 1
+
     def text(self, x: int, y: int, text: str, small: bool = False, scale: int = 1, on: bool = True) -> int:
         """Text ab (x, y) = links oben. Gibt das x hinter dem Text zurueck."""
         font = FONT3 if small else FONT5
@@ -384,8 +414,11 @@ def scene(unit: dict | None, encoder: int, params, touched=None, now: float = 0.
 
 def render(sc: tuple) -> Frame:
     """scene() -> Bild."""
-    f = Frame()
     kind = sc[0]
+    if kind == "splash":                                      # Startbild (splash.py)
+        from .splash import draw
+        return draw(*sc[1:])
+    f = Frame()
     if kind == "msg":
         f.center(18, sc[1])
         f.center(34, sc[2])
@@ -567,6 +600,9 @@ class Displays:
             os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), NICE)
         except (OSError, AttributeError):
             pass
+        from . import splash
+        if splash.stop():                                   # Startbild beim Booten: Busse freigeben
+            log.info("Startbild beendet, Displays zeigen jetzt pynth")
         try:
             while not self._stop.wait(INTERVAL):
                 self.tick()

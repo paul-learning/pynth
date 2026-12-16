@@ -458,6 +458,13 @@ Display 1 gehört zu Encoder 1, Display 2 zu Encoder 2.
   Preset-Knopf das gewählte Preset („Press: load“).
 * Ohne Einheit: „Encoder 2 not connected“. Texte auf Englisch (Standardsprache der UI, Übersetzung aus `pynth/i18n.py`). Nach 10 min ohne Änderung geht das Display aus (OLEDs
   brennen ein), die nächste Änderung weckt es. Beim Beenden geht es aus.
+* **Startbild beim Booten**: Solange der Pi und pynth hochfahren, zeigt Display 1 „pynth“ (von links
+  aufgedeckt, darunter ein Punkt auf einer Sinuswelle), Display 2 acht Knöpfe und eine Tastatur, auf
+  der ein Arpeggio läuft. Das macht ein eigener kleiner Dienst (`deploy/pynth-splash.service`,
+  `pynth/splash.py`, nur Python ohne Zusatzpakete), der früh startet. pynth beendet ihn, sobald es
+  die Displays übernimmt. Er braucht wenig CPU (6 Bilder/s, nur geänderte Spalten, nice 10).
+  Einrichten: `sudo bash /home/pynth/pynth/deploy/install-system.sh`; aus:
+  `sudo systemctl disable pynth-splash`.
 * **Verkabelung** (3,3 V, nicht 5 V):
 
   | Gerät | SDA / SCL | Pins | Strom | Bus |
