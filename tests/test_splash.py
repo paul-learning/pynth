@@ -138,3 +138,13 @@ def test_wartet_auf_rechte_und_versucht_schnell_neu(tmp_path):
     assert tries[0] > 1.0                                   # erst mit Rechten geoeffnet
     first_page = next(i for i, x in enumerate(log) if x[0] == "page")
     assert first_page >= 0 and tries[-1] - tries[0] < 1.5 and n > 0
+
+
+def test_erstes_display_wartet_nicht_auf_das_zweite(tmp_path):
+    log, clock = [], Clock()
+    n = splash.run(buses=(5, 6), max_seconds=4.0, clock=clock, sleep=clock.sleep,
+                   factory=lambda bus: FakeDev(bus, log), pid_file=str(tmp_path / "p"),
+                   exists=lambda p: p.endswith("-5") or clock.t > 2.0, access=lambda p, m: True)
+    inits = [x[1] for x in log if x[0] == "init"]
+    first6 = next(i for i, x in enumerate(log) if x == ("init", 6))
+    assert inits == [5, 6] and any(x[0] == "page" and x[1] == 5 for x in log[:first6]) and n > 0
