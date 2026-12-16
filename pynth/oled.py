@@ -34,6 +34,8 @@ COL_OFFSET = 2                  # SH1106: 132 Spalten RAM, sichtbar ab Spalte 2
 CONTRAST = 0xCF
 TOUCH_SHOW = 1.5                # s: gedrehter Regler gross
 INTERVAL = 0.05                 # s zwischen zwei Blicken auf den Zustand (gezeichnet nur bei Aenderung)
+MIN_REDRAW = 0.1                # s: hoechstens 10 Bilder pro Sekunde beim Drehen (Bus und CPU schonen)
+NICE = 10                       # Thread "displays" hinter allen anderen (Audio ist ohnehin SCHED_FIFO)
 SLEEP_AFTER = 600.0             # s ohne Aenderung: Display aus (OLEDs brennen ein), naechste Aenderung weckt
 BACKOFF_START, BACKOFF_MAX = 2.0, 30.0
 
@@ -234,8 +236,24 @@ class Frame:
     def text(self, x: int, y: int, text: str, small: bool = False, scale: int = 1, on: bool = True) -> int:
         """Text ab (x, y) = links oben. Gibt das x hinter dem Text zurueck."""
         font = FONT3 if small else FONT5
+        buf = self.buf
         for ch in norm(text):
             cols = font.get(ch) or font.get("?") or font["-"]
+            if scale == 1 and 0 <= y < H:                     # schnell: Spalte als Byte in 1-2 Seiten
+                page, shift = y >> 3, y & 7
+                for cx, bits in enumerate(cols):
+                    xx = x + cx
+                    if not 0 <= xx < W:
+                        continue
+                    v = bits << shift
+                    for i, part in ((page * W + xx, v & 0xFF), ((page + 1) * W + xx, v >> 8)):
+                        if part and i < len(buf):
+                            if on:
+                                buf[i] |= part
+                            else:
+                                buf[i] &= ~part & 0xFF
+                x += len(cols) + 1
+                continue
             for cx, bits in enumerate(cols):
                 y_ = 0
                 while bits:
@@ -418,8 +436,10 @@ class SH1106:
     def init(self):
         self.command(*INIT)
 
-    def page(self, p: int, data: bytes):
-        self.command(0xB0 | p, COL_OFFSET & 0x0F, 0x10 | (COL_OFFSET >> 4))
+    def page(self, p: int, data: bytes, x0: int = 0):
+        """Bytes ab Spalte x0 der Seite p (nur der geaenderte Teil wird geschickt)."""
+        col = COL_OFFSET + x0
+        self.command(0xB0 | p, col & 0x0F, 0x10 | (col >> 4))
         self._write(b"\x40" + data)
 
     def close(self):
@@ -439,6 +459,7 @@ class Screen:
         self.pages: list | None = None                     # zuletzt geschriebene Seiten; None = alles neu
         self.scene = None
         self.changed_at = 0.0
+        self.drawn_at = float("-inf")
         self.asleep = False
         self.failures = 0
         self.retry_at = 0.0
@@ -456,20 +477,26 @@ class Screen:
                 self.dev = self._factory(self.bus)
                 self.dev.init()
                 self.pages, self.asleep = None, False
-            if sc != self.scene or self.pages is None:
+            if sc != self.scene and self.pages is not None and now - self.drawn_at < MIN_REDRAW:
+                pass                                        # gleich wieder: beim naechsten Blick
+            elif sc != self.scene or self.pages is None:
                 if self.asleep:
                     self.dev.command(DISPLAY_ON)
                     self.asleep = False
                 frame = render(sc)
                 for p in range(PAGES):
                     data = frame.page(p)
-                    if self.pages is None or self.pages[p] != data:
+                    if self.pages is None:
                         self.dev.page(p, data)
-                        if self.pages is not None:
-                            self.pages[p] = data
+                    elif self.pages[p] != data:                # nur die geaenderten Spalten schicken
+                        old = self.pages[p]
+                        a = next(i for i in range(W) if old[i] != data[i])
+                        b = next(i for i in range(W - 1, -1, -1) if old[i] != data[i]) + 1
+                        self.dev.page(p, data[a:b], a)
+                        self.pages[p] = data
                 if self.pages is None:
                     self.pages = [frame.page(p) for p in range(PAGES)]
-                self.scene, self.changed_at = sc, now
+                self.scene, self.changed_at, self.drawn_at = sc, now, now
             elif not self.asleep and now - self.changed_at > SLEEP_AFTER:
                 self.dev.command(DISPLAY_OFF)
                 self.asleep = True
@@ -536,6 +563,10 @@ class Displays:
             s.show(sc, now)
 
     def _run(self):
+        try:                                                # nur dieser Thread (Linux: Thread-ID)
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), NICE)
+        except (OSError, AttributeError):
+            pass
         try:
             while not self._stop.wait(INTERVAL):
                 self.tick()

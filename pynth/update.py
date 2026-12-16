@@ -239,6 +239,10 @@ class Updater:
         if self.data:
             save_json(self.data / PENDING, {"old": old, "new": new, "tries": 0}, backup=False)
         r = system._sudo(system.RESTART)
+        if r.returncode < 0:
+            # Von einem Signal beendet (-15): systemd stoppt beim Neustart den ganzen Dienst, auch
+            # das sudo dieses Aufrufs. Der Neustart laeuft also, PENDING muss fuer den Waechter bleiben.
+            return
         if r.returncode != 0:
             if self.data:
                 (self.data / PENDING).unlink(missing_ok=True)

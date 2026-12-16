@@ -108,6 +108,16 @@ def test_good_update_restarts_and_is_confirmed_when_ready(repos, monkeypatch):
     assert after.status()["update_state"] == "done"
 
 
+def test_restart_killed_by_systemd_is_no_error(repos, monkeypatch):
+    """systemd stoppt beim Neustart auch das sudo (Rueckgabe -15): keine Fehlermeldung, PENDING bleibt."""
+    pi, data = repos
+    sysm, calls, said = make_system(pi, data, monkeypatch)
+    monkeypatch.setattr(system, "_sudo", lambda args, timeout=10: subprocess.CompletedProcess(args, -15, "", ""))
+    sysm._do_update()
+    assert (data / update.PENDING).exists()
+    assert not any("fehlgeschlagen" in str(d) for d in said)
+
+
 @pytest.fixture
 def repos_req(tmp_path):
     """Wie repos, aber der neue Stand bringt requirements.txt mit."""

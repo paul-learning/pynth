@@ -29,9 +29,10 @@ class FakeDev:
     def command(self, *cmd):
         self._io(("cmd", *cmd))
 
-    def page(self, p, data):
-        assert len(data) == oled.W
+    def page(self, p, data, x0=0):
+        assert 0 < len(data) and x0 + len(data) <= oled.W
         self._io(("page", p))
+        self.sent = getattr(self, "sent", 0) + len(data)
 
     def close(self):
         self.log.append(("close",))
@@ -214,3 +215,34 @@ def test_alle_display_texte_englisch():
             texts.append(p.label)
         texts += [str(x) for x in p.labels]
     assert [t for t in texts if not known(t)] == []
+
+
+def test_schnelle_schrift_wie_pixelweise():
+    """Text als Bytes (schneller Weg) gibt dasselbe Bild wie Pixel fuer Pixel."""
+    for y in (0, 3, 13, 56):
+        fast, slow = oled.Frame(), oled.Frame()
+        fast.fill(0, 0, 40, 20)
+        slow.fill(0, 0, 40, 20)
+        fast.text(1, y, "Cutoff 2.5k", on=y != 3)
+        x = 1
+        for ch in oled.norm("Cutoff 2.5k"):
+            for cx, bits in enumerate(oled.FONT5[ch]):
+                for yy in range(7):
+                    if bits >> yy & 1:
+                        slow.pixel(x + cx, y + yy, y != 3)
+            x += 6
+        assert fast.buf == slow.buf, y
+
+
+def test_nur_geaenderte_spalten_und_hoechstens_10_bilder():
+    log = []
+    devs = []
+    s = oled.Screen(0, 5, factory=lambda bus: devs.append(FakeDev(bus, log)) or devs[-1])
+    ps = ParamStore()
+    s.show(oled.scene(unit_view(ps), 1, ps), 0.0)
+    devs[0].sent = 0
+    ps.set("mix.osc1", 0.0)                                   # nur Spalte 1 aendert sich
+    s.show(oled.scene(unit_view(ps), 1, ps), 0.05)            # zu schnell: wartet
+    assert devs[0].sent == 0
+    s.show(oled.scene(unit_view(ps), 1, ps), 0.1)
+    assert 0 < devs[0].sent <= 16 * oled.PAGES
