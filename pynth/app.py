@@ -198,7 +198,10 @@ def build_encoders(args, controller, panic=None, on_view=None, presets=None, par
         controller, panic=panic,
         presets=presets.list if presets else None,
         load_preset=(lambda name: params.load_flat(presets.load(name), name)) if presets and params else None)
-    return encoders.EncoderPoller(units, binding, on_view=on_view)
+    from . import gpio
+    switches = gpio.page_switches(getattr(args, "page_switches", None))
+    return encoders.EncoderPoller(units, binding, on_view=on_view,
+                                  page_switch=switches.read if switches else None)
 
 
 def build_displays(args, poller, params):
