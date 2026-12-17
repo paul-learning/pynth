@@ -400,6 +400,14 @@ von Encoder 1.
 | drehen | Arp aus/an/Hold | Arp Muster | Arp Teilung | Arp Oktaven | Analog | Noise Farbe | Sync | Preset blättern |
 | drücken | Arp an/aus | Standard | Standard | Standard | Standard | Standard | – | Preset laden |
 
+* **Kippschalter statt Schiebeschalter**: Der Schalter auf der Einheit ist winzig und unter einer
+  Platte kaum zu erreichen. Darum wählt je Einheit ein Kippschalter am GPIO die Seite: **Encoder 1:
+  GPIO 4 (Pin 7) gegen GND (Pin 9)**, **Encoder 2: GPIO 17 (Pin 11) gegen GND (Pin 14)**. Schalter zu =
+  grün, offen = rot. pynth schaltet den internen Pull-up selbst ein (kein Widerstand nötig) und
+  entprellt. Der Dienst-Benutzer braucht das Recht auf `/dev/gpiochip*`: `sudo usermod -aG gpio pynth`.
+  Andere Pins: `--page-switches 4,17` (GPIO-Nummern, Encoder 1, 2); nur Encoder 2: `--page-switches x,17`;
+  wieder der Schalter auf der Einheit: `--page-switches off`. Ohne GPIO (oder ohne Recht, Hinweis im Log)
+  gilt der Schalter auf der Einheit. Prüfen: `pinctrl get 4` zeigt `lo` bei geschlossenem Schalter.
 * **LEDs**: grüne Seite je 4 Knöpfe in einer Farbe (Encoder 1: orange | blau, Encoder 2:
   grün | pink, dieselben Farben wie die Bänke), Schalter-LED grün. Rote Seite: Knöpfe weiß, heller wenn etwas an ist, Schalter-LED rot.
   Gedimmt auf 20 % (WS2812 voll hell ziehen viel Strom am 5-V-Pin).

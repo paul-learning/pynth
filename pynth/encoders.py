@@ -1,7 +1,8 @@
 """Drehgeber am I2C-Bus: M5Stack 8-Encoder Unit (U153, STM32), 8 Encoder mit Taste + 1 Schalter.
 
 Belegung: LAYOUT unten (Issue #139, README "Encoder-Einheit"). Schalter auf 1 = gruene Seite (zum
-Spielen), auf 0 = rote Seite (Global, Arp, Presets). Jeder Knopf: drehen, druecken, gedrueckt drehen.
+Spielen), auf 0 = rote Seite (Global, Arp, Presets). Statt des Schalters auf der Einheit kann je
+Einheit ein Kippschalter am GPIO die Seite waehlen (gpio.py, --page-switches). Jeder Knopf: drehen, druecken, gedrueckt drehen.
 Jeder Regler liegt an genau einer Stelle. Encoder 1 und 2 haben verschiedene Belegungen; ist nur einer
 da, hat er die von Encoder 1. Jede Einheit haengt an ihrem eigenen Bus (Standard: Encoder 1 Bus 3,
 Encoder 2 Bus 4, je Adresse 0x41), so bleibt Bus 1 allein fuer den DAC.
@@ -206,12 +207,14 @@ class EncoderPoller:
     """Fragt alle Einheiten nacheinander ab (Thread "encoders") und ruft on_event(unit, event)."""
 
     def __init__(self, units, on_event, bus_factory=None, clock=time.monotonic, sleep=time.sleep,
-                 on_view=None):
-        """units: ((Bus, Adresse), ...) in Reihenfolge Encoder 1, 2, ...; bus_factory(bus) -> I2C."""
+                 on_view=None, page_switch=None):
+        """units: ((Bus, Adresse), ...) in Reihenfolge Encoder 1, 2, ...; bus_factory(bus) -> I2C.
+        page_switch(index) -> 1/0/None: Kippschalter statt Schalter der Einheit (gpio.PageSwitches)."""
         self.units = [Unit(a, i, b) for i, (b, a) in enumerate(units)]
         self.on_event = on_event
         self.leds = getattr(on_event, "leds", None)    # leds(unit) -> [(r, g, b)] * N_LEDS
         self.on_view = on_view                         # on_view(view()): Web-UI (Encoder-Ansicht)
+        self.page_switch = page_switch
         self._view: dict | None = None
         self._bus_factory = bus_factory or (lambda bus: I2C(bus, fast=bus != DEFAULT_BUS))
         self._buses: dict = {}                         # Bus -> I2C (beim ersten Zugriff geoeffnet)
@@ -239,7 +242,8 @@ class EncoderPoller:
         counters = [int.from_bytes(b.read(u.address, REG_COUNTER + 4 * k, 4), "little", signed=True)
                     for k in range(N_ENC)]
         buttons = bytes(b.read(u.address, REG_BUTTON + k, 1)[0] for k in range(N_ENC))
-        switch = b.read(u.address, REG_SWITCH, 1)[0]
+        own = self.page_switch(u.index) if self.page_switch else None
+        switch = own if own is not None else b.read(u.address, REG_SWITCH, 1)[0]
         return counters, buttons, switch
 
     def poll_unit(self, u: Unit):
