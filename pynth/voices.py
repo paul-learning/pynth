@@ -12,6 +12,7 @@ from . import fast
 MAX_VOICES = 8            # feste Polyphonie
 VELOCITY_SENS = 0.6       # 0 = Anschlag egal, 1 = voll anschlagdynamisch
 EXP_K = 6.9   # exp(-6.9) ~ -60 dB: Decay/Release sind "fertig" nach der eingestellten Zeit
+REL_FLOOR = math.exp(-EXP_K)   # Release wird um diesen Rest abgesenkt: endet genau bei 0, kein Klick
 ATK_RC = math.log(1.3 / 0.3)   # Attack laedt gegen 1,3 und erreicht 1 bei t = a (wie _kernel.c)
 # Analog-Paket (alles skaliert mit fx.analog 0..1)
 SPREAD_CT = 4.0           # feste Streuung pro Stimme/Oszillator (Std.-Abw. in Cent bei analog 1)
@@ -59,6 +60,13 @@ def _env_at(t: float, start: float, a: float, d: float, s: float, curve: float =
     return s + (1.0 - s) * math.exp(-EXP_K * (t - a) / d)
 
 
+def _rel_at(t: float, rel: float, r: float) -> float:
+    """Release bei Sample t: exponentiell von rel, aber um REL_FLOOR abgesenkt, damit die Kurve
+    bei t = r genau 0 erreicht. Vorher brach sie bei -60 dB ab, das Abschalten der Stimme
+    knackte leise (wie _kernel.c)."""
+    return max(0.0, rel * (math.exp(-EXP_K * t / r) - REL_FLOOR) / (1.0 - REL_FLOOR))
+
+
 class Voices:
     """Die festen MAX_VOICES Stimmen. rng teilt sich die Engine (fester Seed in Tests)."""
 
@@ -89,7 +97,7 @@ class Voices:
             return 0.0
         sr = self.sr
         if v.released:
-            return v.rel_level * math.exp(-EXP_K * v.t_rel / (p["env.release"] * sr))
+            return _rel_at(v.t_rel, v.rel_level, p["env.release"] * sr)
         return _env_at(float(v.t), v.start_level, p["env.attack"] * sr, p["env.decay"] * sr,
                        p["env.sustain"], _attack_curve(p.get("fx.analog", 0.0)))
 

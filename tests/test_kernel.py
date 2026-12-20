@@ -16,6 +16,7 @@ def c_define(name):
 
 def test_constants_match_python():
     assert c_define("EXP_K") == voices.EXP_K
+    assert c_define("REL_FLOOR") == pytest.approx(voices.REL_FLOOR, rel=1e-15)
     assert c_define("ATK_RC") == pytest.approx(voices.ATK_RC, rel=1e-15)
     assert int(c_define("NVP")) == fast.NVP
     enum = re.search(r"enum\s*\{\s*(W_SINE[^}]*)\}", SRC).group(1)

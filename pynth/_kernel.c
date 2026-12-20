@@ -7,7 +7,8 @@
 #include <math.h>
 #include <stddef.h>
 
-#define EXP_K 6.9          /* muss zu engine.EXP_K passen */
+#define EXP_K 6.9          /* muss zu voices.EXP_K passen */
+#define REL_FLOOR 0.0010077854290485105   /* exp(-EXP_K), muss zu voices.REL_FLOOR passen */
 #define TWO_PI 6.283185307179586
 
 /* Wellenform-IDs, muessen zu fast.WAVE_ID passen */
@@ -87,9 +88,15 @@ void render_voices(int nv, int n, const double *vp, double *phases,
 
         /* Huellkurve rekursiv statt exp() pro Sample */
         double e = 0.0, mul = 1.0, dec = 0.0, dmul = exp(-EXP_K / d);
+        double rfloor = 0.0, rnorm = 1.0;
         if (released) {
+            /* Release endet genau bei 0 statt bei -60 dB abzubrechen (sonst Klick
+             * beim Abschalten der Stimme): Kurve um exp(-EXP_K) abgesenkt und
+             * wieder auf rel gestreckt, ab t = r bleibt sie bei 0. Wie voices.level(). */
             e = rel * exp(-EXP_K * t / r);
             mul = exp(-EXP_K / r);
+            rfloor = rel * REL_FLOOR;
+            rnorm = 1.0 / (1.0 - REL_FLOOR);
         } else if (t >= a) {
             dec = exp(-EXP_K * (t - a) / d);
         }
@@ -97,7 +104,8 @@ void render_voices(int nv, int n, const double *vp, double *phases,
         for (int i = 0; i < n; i++) {
             double env;
             if (released) {
-                env = e;
+                env = (e - rfloor) * rnorm;
+                if (env < 0.0) env = 0.0;
                 e *= mul;
             } else {
                 double tt = t + i;
