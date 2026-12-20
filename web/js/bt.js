@@ -16,7 +16,7 @@ function setBt(b) {
   for (const d of b.devices) {
     const row = document.createElement('div'); row.className = 'btdev';
     const st = d.connected ? tr('verbunden') : d.paired || d.trusted ? tr('gemerkt') : tr('gefunden');
-    row.innerHTML = `<span>${esc(d.name)} <small>${d.midi ? 'MIDI · ' : ''}${esc(st)}${d.rssi != null && !d.connected ? ' · ' + d.rssi + ' dBm' : ''}</small></span>`;
+    row.innerHTML = `<span>${esc(d.name)} <small>${d.midi ? 'MIDI · ' : ''}${esc(st)}</small></span>`;
     const btn = (text, url, ask) => { const x = document.createElement('button'); x.textContent = tr(text); x.disabled = !!b.busy;
       x.onclick = () => { if (!ask || confirm(tr(ask, {name: d.name}))) post(url, {address: d.address}); }; row.appendChild(x); };
     if (d.connected) btn('Trennen', '/api/bluetooth/disconnect');
