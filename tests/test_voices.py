@@ -1,8 +1,9 @@
 """Stimmen-Zuteilung (voices.py): Stealing, Pedal, Looper-Stimmen getrennt von live."""
 import numpy as np
+import pytest
 
 from pynth.params import ParamStore
-from pynth.voices import ATK_RC, EXP_K, MAX_VOICES, Voices, _env_at
+from pynth.voices import ATK_RC, EXP_K, MAX_VOICES, Voices, _env_at, _rel_at
 
 
 def make():
@@ -107,3 +108,28 @@ def test_scalar_envelope_matches_block_formula():
         want = np.where(t < a, start + (1.0 - start) * x, s + (1.0 - s) * np.exp(-EXP_K * (t - a) / d))
         got = [_env_at(float(ti), start, a, d, s, curve) for ti in t]
         np.testing.assert_allclose(got, want, rtol=1e-12)
+
+
+def test_release_fades_to_zero_without_click():
+    """Release endet genau bei 0: frueher brach die Stimme bei -60 dB ab, das knackte leise
+    nach dem Ausklingen. C-Kern und level() rechnen dieselbe Kurve."""
+    vs, p = make()
+    p.update({"env.attack": 0.001, "env.sustain": 1.0, "env.release": 0.05,
+              "osc1.wave": "saw", "mix.osc1": 1.0, "mix.osc2": 0.0})
+    vs.note_on(60, 127, p)
+    vs.render(vs.active(), p, 512, None)
+    v = vs.list[0]
+    vs.release(v, p)
+    r = p["env.release"] * vs.sr
+    blocks = []
+    while v.active:
+        t0 = v.t_rel
+        _, env, _ = vs.render([v], p, 256, None)
+        want = [_rel_at(t0 + i, v.rel_level, r) for i in range(256)]
+        np.testing.assert_allclose(env, np.array(want) * v.vel, rtol=1e-9, atol=1e-12)
+        blocks.append(env)
+    env = np.concatenate(blocks)
+    assert env[0] > 0.9
+    assert env[int(r) - 1] < 1e-4          # vor dem Ende schon fast still ...
+    assert np.all(env[int(r):] == 0.0)      # ... und ab t = r genau 0, bevor die Stimme aus geht
+    assert _rel_at(0.0, 0.7, r) == pytest.approx(0.7)   # Start beim Pegel des Loslassens (kein Sprung)
