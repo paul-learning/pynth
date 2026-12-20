@@ -108,6 +108,9 @@
   #loopmini.play #lmtxt { color:#7fd18a; }
   .badge { font-size:10px; color:#111; background:var(--bank, var(--acc)); border-radius:3px; padding:0 4px; margin-left:4px; }
   #setupcards { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:12px; padding:0 14px 20px; align-items:start; }
+  /* lange Namen (z.B. Soundkarte) duerfen die Spalte nicht verbreitern: sonst scrollt die ganze Seite seitlich */
+  #setupcards > .card { min-width:0; }
+  #setupcards select { max-width:100%; }
   #wifi, #sys, #rec { margin:0; }
   #rec summary { cursor:pointer; list-style:none; display:flex; gap:10px; align-items:baseline; }
   #rec summary h2 { margin:0; }
