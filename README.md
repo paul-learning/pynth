@@ -233,7 +233,7 @@ und die echte Ausgabe-Latenz (Block + ALSA-Puffer) live an.
 ## MIDI
 
 * Alle Eingänge außer "Midi Through" werden automatisch geöffnet, auch später
-  eingesteckte (Scan alle 3 s). BLE-MIDI vom ESP32 erscheint nach dem Pairing ebenso,
+  eingesteckte (Scan alle 3 s). Bluetooth-MIDI (siehe unten) erscheint nach dem Verbinden ebenso,
   Netzwerk-MIDI nach dem Verbinden (siehe unten).
 * **MIDI-Learn**: in der Web-UI auf **L** neben dem Regler klicken, dann Knopf am
   Controller drehen. Rechtsklick auf die Nummer löscht die Zuordnung.
@@ -241,6 +241,32 @@ und die echte Ausgabe-Latenz (Block + ALSA-Puffer) live an.
 * Fest: Noten, Pitchbend, CC 64 Sustain, CC 123 All Notes Off.
 * **Pitchbend**: Bereich in der Web-UI unter Oszillator 2 ("Pitchbend", 0–12 Halbtöne,
   Standard ±2). Der Bend gleitet pro Sample, auch bei großen Blöcken ohne Stufen.
+
+### Bluetooth-MIDI (BLE, z.B. Akai LPK25 Wireless)
+
+Kabellose Keyboards und Controller mit Bluetooth-MIDI (LPK25 Wireless, microKEY Air, ESP32 …)
+verbinden sich direkt mit dem Bluetooth des Pi, ohne Dongle. Einmal einrichten:
+
+```bash
+sudo bash /home/pynth/pynth/deploy/install-bluetooth.sh          # --undo: main.conf zurück
+```
+
+Das Skript schaltet Bluetooth an (rfkill, auch nach dem Booten) und stellt in
+`/etc/bluetooth/main.conf` ein kurzes Verbindungsintervall ein (7,5–15 ms statt 30–50 ms, sonst
+kommt jede Note spürbar später; `deploy/btconf.py`). pynth muss dafür nicht neu starten.
+
+Koppeln in der Web-UI, Karte **Bluetooth-MIDI**: am Gerät Pairing starten (LPK25: Taste **PAIR**),
+„Geräte suchen“ (ca. 10 s), dann „Verbinden“. Der Pi merkt sich das Gerät (koppeln + vertrauen)
+und verbindet es von selbst wieder, sobald es eingeschaltet ist. Es erscheint unter MIDI als
+„LPK25 Wireless (Bluetooth)“, wie ein USB-Keyboard: Noten, CC, Learn. Es ist auch ein MIDI-Ausgang,
+mit Sync = Master bekommt es also die Clock (beim LPK25 den Arpeggiator auf **EXT SYNC** stellen).
+„Vergessen“ löscht die Kopplung (z.B. bevor das Gerät zurückgeht).
+
+Grenzen: Raspberry Pi OS baut BlueZ mit MIDI (`--enable-midi`), andere Systeme nicht immer (das
+Skript warnt). Auf Pi 3/4/Zero teilen sich WLAN und Bluetooth einen Funkchip: im Hotspot-Betrieb mit
+viel WLAN-Verkehr können Noten etwas später kommen. Prüfen per SSH: `bluetoothctl devices`,
+`bluetoothctl info <Adresse>`, `aconnect -l` (das Gerät steht dort als eigener Client),
+`journalctl -u bluetooth -e`.
 
 ### Netzwerk-MIDI (RTP-MIDI, WLAN/LAN)
 
@@ -736,6 +762,7 @@ pynth/voices.py   Stimmen: Zuteilung, Hüllkurve, Analog-Drift, C-Kern-Aufruf
 pynth/fx.py       Wärme, Lautstärke, Delay, Hall, Metronom
 pynth/midi.py     MIDI-Eingang, Hotplug, MIDI-Monitor: Nachricht -> Controller / Direkt-Belegung
 pynth/midiports.py MIDI-Portnamen: welche pynth öffnet, Anzeige, Netzwerk-MIDI (rtpmidid)
+pynth/btmidi.py   Bluetooth-MIDI: suchen, koppeln, verbinden, vergessen (BlueZ per busctl/bluetoothctl)
 pynth/midimap.py  Direkt-Belegung CC -> Regler (midi_map.json) und deren Learn („L“)
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten, Controller-Learn
 pynth/ctrlconfig.py controller.json: Aufbau, Standardwerte, Laden
@@ -761,6 +788,7 @@ deploy/update_guard.py Rückweg nach kaputtem Update (läuft vor jedem Start)
 deploy/install-fastboot.sh Pi schneller hochfahren (cloud-init und unnötige Dienste aus, --undo)
 deploy/install-netmidi.sh Netzwerk-MIDI: rtpmidid installieren, deploy/rtpmidid.ini als Einstellung
                   (rtpmidid_asset.py wählt das passende Paket)
+deploy/install-bluetooth.sh Bluetooth-MIDI: Funk an, kurzes Verbindungsintervall (btconf.py), --undo
 pynth/presets.py  Preset-Format (JSON), Start-Presets + eigene Presets
 pynth/datadir.py  Ordner für Nutzerdaten (~/pynth-data), einmaliger Umzug aus dem Repo
 pynth/gitutil.py  git im Checkout aufrufen (Update, Presets wiederherstellen)

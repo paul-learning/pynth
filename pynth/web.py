@@ -32,6 +32,10 @@ POST /api/wifi/known                                      Hotspot aus, bekanntes
 POST /api/wifi/rescan                                     WLAN-Liste neu (im Hotspot ca. 20 s weg)
 GET  /api/wifi/hotspot                                    Hotspot-Name und -Passwort (#67)
 POST /api/wifi/hotspot/password  {"password": "..."}      Hotspot-Passwort aendern (Hotspot startet neu)
+GET  /api/bluetooth   Bluetooth-MIDI: Funk an?, gefundene/gekoppelte Geraete (btmidi.py)
+POST /api/bluetooth/scan                                  BLE-MIDI-Geraete suchen (~10 s, Ergebnis per SSE "bluetooth")
+POST /api/bluetooth/connect {"address": "AA:BB:CC:DD:EE:FF"}  koppeln + verbinden (merkt sich das Geraet)
+POST /api/bluetooth/disconnect | /api/bluetooth/forget {"address": ...}  trennen | Kopplung loeschen
 GET  /api/diag        Diagnose: CPU, Audio-Last, Python-Verzoegerung, Temperatur (siehe diag.py)
 GET  /api/system      {"setup": true, "busy": null, ...}  Ausschalten/Neustart/Update eingerichtet? (system.py, update.py)
 POST /api/system/poweroff                                 Zustand sichern, Pi ausschalten
@@ -85,7 +89,7 @@ STATIC = {
 # nach einem Update soll der Browser sofort den neuen Stand laden.
 UI_FILES = {"/app.css": "text/css; charset=utf-8"} | {
     f"/js/{n}.js": "text/javascript; charset=utf-8"
-    for n in ("core", "ctrl", "looper", "live", "main", "wifi", "system", "rec")}
+    for n in ("core", "ctrl", "looper", "live", "main", "wifi", "bt", "system", "rec")}
 # Uebersetzungen (#40): aus pynth/i18n.py erzeugt, in index.html vor core.js
 TEXTS_JS = "/js/texts.js"
 
@@ -135,7 +139,7 @@ class App:
 
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
                  wifi, system, updater, diag, allow_hosts=(), audio=None, recorder=None,
-                 encoders=None, clock_out=None):
+                 encoders=None, clock_out=None, bluetooth=None):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
@@ -146,6 +150,7 @@ class App:
         self.recorder = recorder               # Recorder (recorder.py) oder None
         self.encoders = encoders               # EncoderPoller (encoders.py) oder None
         self.clock_out = clock_out             # ClockOut (clockout.py) oder None (--no-midi)
+        self.bluetooth = bluetooth             # Bluetooth (btmidi.py) oder None
 
     def state(self) -> dict:
         return {
@@ -315,6 +320,7 @@ GET = {
     "/api/state": lambda a: a.state(),
     "/api/wifi": lambda a: a.wifi.status(),
     "/api/wifi/hotspot": lambda a: a.wifi.hotspot_info(),
+    "/api/bluetooth": lambda a: _need(a.bluetooth).status(),
     "/api/diag": lambda a: {**a.diag.snap, "text": a.diag.text()},
     "/api/system": lambda a: {**a.system.status(), **a.updater.status()},
     "/api/audio": lambda a: a.audio.info() if a.audio else {"devices": [], "choice": None},
@@ -372,6 +378,14 @@ def _busy(ok):
     return {"ok": ok, "error": None if ok else "WLAN ist gerade beschaeftigt"}
 
 
+def _bt(action):
+    """Bluetooth-Aktion im Hintergrund; laeuft schon eine, meldet die Route das."""
+    def handler(app, d):
+        ok = action(_need(app.bluetooth), d)
+        return {"ok": ok, "error": None if ok else "Bluetooth ist gerade beschaeftigt"}
+    return handler
+
+
 def _wifi_connect(app, d):
     return _busy(app.wifi.connect(d["ssid"], d.get("password", "")))
 
@@ -411,6 +425,10 @@ POST = {
     "/api/wifi/known": lambda a, d: {"ok": a.wifi.known()},
     "/api/wifi/rescan": lambda a, d: {"ok": a.wifi.rescan()},
     "/api/wifi/hotspot/password": lambda a, d: _busy(a.wifi.set_hotspot_psk(d.get("password"))),
+    "/api/bluetooth/scan": _bt(lambda b, d: b.scan()),
+    "/api/bluetooth/connect": _bt(lambda b, d: b.connect(d["address"])),
+    "/api/bluetooth/disconnect": _bt(lambda b, d: b.disconnect(d["address"])),
+    "/api/bluetooth/forget": _bt(lambda b, d: b.forget(d["address"])),
     "/api/system/poweroff": lambda a, d: a.system.power("poweroff"),
     "/api/system/reboot": lambda a, d: a.system.power("reboot"),
     "/api/system/update": lambda a, d: a.updater.update(d.get("pin")),
