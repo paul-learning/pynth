@@ -119,8 +119,8 @@
   #reclist .rs .top b { margin-right:auto; }
   #reclist .rs a { color:var(--acc); }
   #reclist .rs .files { font-size:12px; color:var(--dim); margin-top:4px; display:flex; flex-wrap:wrap; gap:4px 12px; }
-  #wifi summary { cursor:pointer; list-style:none; display:flex; gap:10px; align-items:baseline; }
-  #wifi summary h2 { margin:0; }
+  #wifi summary, #bt summary { cursor:pointer; list-style:none; display:flex; gap:10px; align-items:baseline; }
+  #wifi summary h2, #bt summary h2 { margin:0; }
   #wifisum { color:var(--dim); font-size:12px; }
   #wifilist { display:flex; flex-direction:column; gap:4px; margin:8px 0; max-width:520px; }
   #wifilist button { display:flex; justify-content:space-between; text-align:left; }
