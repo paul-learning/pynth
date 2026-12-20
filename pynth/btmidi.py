@@ -11,9 +11,12 @@ Geraete verbindet bluetoothd selbst wieder, sobald sie eingeschaltet sind.
 Wie pynth mit bluetoothd spricht (beides ohne root, die D-Bus-Regel von BlueZ erlaubt org.bluez):
 - Zustand: `busctl --list tree org.bluez`, dann `busctl --json=short get-property` je Objekt.
 - Suchen: `bluetoothctl --timeout N scan on` (die Suche laeuft nur, solange der Aufrufer lebt).
-- Koppeln: `bluetoothctl --agent NoInputNoOutput pair` ("Just Works", ohne PIN).
+- Verbinden: vertrauen (Trusted), dann `Connect`, waehrenddessen sucht `bluetoothctl scan on` weiter.
+  Nicht koppeln: das LPK25 Wireless kann es nicht (am Pi getestet), und der Versuch kostete so viel
+  Zeit, dass es danach nicht mehr sendete. BLE-MIDI braucht keine Kopplung.
 - Vertrauen, Verbinden, Trennen, Vergessen: `busctl call/set-property` auf dem Geraet.
-Kann ein Geraet nicht koppeln (manche BLE-MIDI-Geraete speichern nichts), verbindet pynth trotzdem.
+Wiederverbinden nach dem Einschalten macht bluetoothd selbst: vertraute Geraete mit MIDI-Dienst
+verbindet er, sobald sie senden (am Pi gesehen).
 Einrichten (Funk an, kurzes Verbindungsintervall fuer wenig Latenz): deploy/install-bluetooth.sh.
 
 Threads: HTTP ruft status()/Aktionen auf, Aktionen laufen im Thread "bluetooth" (wie wifi.py),
@@ -27,6 +30,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 
 from .i18n import Msg
 from .system import install_cmd
@@ -40,6 +44,7 @@ DEVICE = "org.bluez.Device1"
 MAIN_CONF = "/etc/bluetooth/main.conf"
 CONF_MARK = "# pynth: BLE-MIDI"                         # steht drin, wenn install-bluetooth.sh lief
 SCAN_SECONDS = 10
+CONNECT_SECONDS = 40       # so lange versucht Verbinden es (Pairing-Modus des Geraets laeuft solange)
 _ADDR = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 
 MSG_NO_ADAPTER = "Kein Bluetooth am Pi gefunden"
@@ -123,6 +128,20 @@ class Bluetooth:
     # ------------------------------ Befehle ---------------------------------
     def _run(self, args, timeout=40):
         return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+
+    def _start(self, args):
+        """Befehl im Hintergrund (Suche waehrend des Verbindens); None, wenn er nicht startet."""
+        try:
+            return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            return None
+
+    _clock = staticmethod(time.monotonic)
+    _sleep = staticmethod(time.sleep)
+
+    def _connected(self, path) -> bool:
+        p = self._props(path, DEVICE, ("Connected",))
+        return bool(p and p["Connected"])
 
     def _props(self, path, iface, names):
         r = self._run(["busctl", "--json=short", "get-property", SERVICE, path, iface, *names], timeout=5)
@@ -234,7 +253,7 @@ class Bluetooth:
         return self._background(MSG_SCAN, work)
 
     def connect(self, address) -> bool:
-        """Koppeln (falls moeglich), vertrauen (damit es sich selbst wieder verbindet), verbinden."""
+        """Vertrauen (damit es sich selbst wieder verbindet) und verbinden, bis CONNECT_SECONDS."""
         adapter, dev = self._device(address)
 
         def work():
@@ -243,18 +262,24 @@ class Bluetooth:
                 return err
             if dev is None:
                 return {"ok": False, "msg": MSG_NOT_FOUND}
-            if not dev["paired"]:
-                r = self._run(["bluetoothctl", "--agent", "NoInputNoOutput", "--timeout", "30",
-                               "pair", dev["address"]], timeout=40)
-                if r.returncode != 0:      # manche BLE-MIDI-Geraete koppeln nicht: trotzdem verbinden
-                    log.info("Bluetooth: Koppeln von %s ging nicht (%s), verbinde ohne", dev["name"], last_line(r))
-            if not dev["trusted"]:
+            if not dev["trusted"]:         # bluetoothd verbindet es dann auch selbst, sobald es sendet
                 self._set(dev["path"], DEVICE, "Trusted", "b", "true")
-            r = self._call(dev["path"], DEVICE, "Connect")
-            if r.returncode != 0:
-                return {"ok": False, "msg": Msg("Verbinden mit {name} fehlgeschlagen: {err}",
-                                                name=dev["name"], err=last_line(r))}
-            return {"ok": True, "msg": Msg("Verbunden mit {name}", name=dev["name"])}
+            # Weitersuchen, solange wir verbinden: sonst vergisst bluetoothd das Geraet oder findet es nicht
+            scan = self._start(["bluetoothctl", "--timeout", str(CONNECT_SECONDS), "scan", "on"])
+            try:
+                deadline, err = self._clock() + CONNECT_SECONDS, ""
+                while True:
+                    r = self._call(dev["path"], DEVICE, "Connect", timeout=15)
+                    if r.returncode == 0 or self._connected(dev["path"]):
+                        return {"ok": True, "msg": Msg("Verbunden mit {name}", name=dev["name"])}
+                    err = last_line(r) or err
+                    if self._clock() >= deadline:
+                        return {"ok": False, "msg": Msg("Verbinden mit {name} fehlgeschlagen: {err}",
+                                                        name=dev["name"], err=err)}
+                    self._sleep(1)
+            finally:
+                if scan is not None:
+                    scan.terminate()
         return self._background(Msg("Verbinde mit {name} ...", name=dev["name"] if dev else address), work)
 
     def disconnect(self, address) -> bool:
