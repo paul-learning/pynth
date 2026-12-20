@@ -188,6 +188,10 @@ oft noch, und ein paar Knackser dabei sollen nicht bis zum Neustart die Latenz v
 trotzdem: `vcgencmd get_throttled` prüfen (alles außer `0x0` heißt Unterspannung oder gedrosselte
 CPU, dann hilft nur ein stärkeres Netzteil).
 
+**DAC-HAT mit PCM512x** (Raspberry Pi DAC Pro, IQaudio/HiFiBerry DAC+): der Chip schaltet sich nach
+kurzer digitaler Stille selbst stumm, das knackt leise kurz nach jeder ausgeklungenen Note. pynth
+schaltet das beim Öffnen des Ausgangs ab (`amixer -c N sset 'Auto Mute' off`, `pynth/dacmute.py`).
+
 **Mithören** (z.B. Drum Machine an den Eingängen der Scarlett): unter dem Audio-Ausgang ein
 Häkchen je Eingang der Karte, gemerkt in `audio.json`. pynth mischt die angehakten Eingänge
 (mono) in den Ausgang, der Stream läuft dann als Ein- und Ausgang. Kostet etwa einen Block

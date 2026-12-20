@@ -23,6 +23,7 @@ import numpy as np
 
 from . import events, midiports
 from .audiodev import SAFE, AudioOut
+from .dacmute import disable_auto_mute
 from .datadir import default_dir, prepare
 from .engine import Engine
 from .events import EventBus
@@ -325,6 +326,8 @@ def start_audio(app: App, log_startup):
         latency = args.latency
 
     def open_stream(device, ch, monitor, blocksize, latency):
+        if isinstance(device, int):                    # DAC-HAT: Auto-Mute knackt nach jeder Note
+            disable_auto_mute(sd.query_devices(device)["name"])
         cb = make_callback(engine, ch, app.audio_report, monitor, app.recorder)
         common = dict(samplerate=args.samplerate, blocksize=blocksize, latency=latency,
                       dtype="float32", callback=cb)
