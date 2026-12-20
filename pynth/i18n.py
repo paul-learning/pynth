@@ -572,6 +572,7 @@ EN = {
     "verbunden: {names}": "connected: {names}",
     "kein Gerät verbunden": "no device connected",
     "Für kurze Latenz einmal am Pi ausführen: {cmd}": "For low latency, run once on the Pi: {cmd}",
+    "Bluetooth einrichten, einmal am Pi ausführen: {cmd}": "Set up Bluetooth, run once on the Pi: {cmd}",
     "verbunden": "connected",
     "gemerkt": "remembered",
     "gefunden": "found",
