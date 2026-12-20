@@ -11,6 +11,8 @@ After=sound.target
 [Service]
 User=pynth
 Group=audio
+# video: /dev/vcio fuer vcgencmd get_throttled (Diagnose "Strom": Unterspannung/Drosselung)
+SupplementaryGroups=video
 WorkingDirectory=/home/pynth/pynth
 # CPU immer auf vollem Takt: sonst taktet der Pi bei wenig Last runter und braucht
 # beim naechsten Akkord ein paar ms zum Hochfahren -> Knackser. Laeuft als root (+).

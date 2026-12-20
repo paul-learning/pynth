@@ -32,6 +32,10 @@ FREQ = Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
 FREQ_MAX = Path("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
 THROTTLED = Path("/sys/devices/platform/soc/soc:firmware/get_throttled")
 VCGENCMD_EVERY_S = 10.0     # Ersatz, wenn die sysfs-Datei fehlt (aeltere Kernel)
+# vcgencmd braucht /dev/vcio (Gruppe video). Ohne das Recht bleibt der Spannungsfuehler des Kernels
+# (hwmon "rpi_volt", fuer alle lesbar): er meldet nur "jetzt", "seit dem Booten" merkt sich pynth
+# dann selbst (seit dem Start von pynth).
+HWMON = Path("/sys/class/hwmon")
 
 # Bits von get_throttled (Raspberry-Pi-Firmware): jetzt | seit dem Booten
 UNDERVOLT, CAPPED, THROTTLED_NOW, SOFT_TEMP = 0x1, 0x2, 0x4, 0x8
@@ -53,6 +57,17 @@ def _vcgencmd_throttled() -> int | None:
         return int(out.strip().split("=")[1], 16)          # "throttled=0x50005"
     except (OSError, subprocess.SubprocessError, IndexError, ValueError):
         return None
+
+
+def _rpi_volt_alarm() -> Path | None:
+    """Datei in0_lcrit_alarm des Spannungsfuehlers (1 = Unterspannung jetzt) oder None."""
+    try:
+        for d in sorted(HWMON.iterdir()):
+            if _read(d / "name") == "rpi_volt" and (d / "in0_lcrit_alarm").exists():
+                return d / "in0_lcrit_alarm"
+    except OSError:
+        pass
+    return None
 
 
 def _read(path: Path) -> str | None:
@@ -86,6 +101,8 @@ class Diag:
         self._power: int | None = None
         self._power_t = -1e9
         self._power_warned = False
+        self._volt_alarm: Path | None | bool = False     # False = noch nicht gesucht
+        self._undervolt_seen = False
         self._lock = threading.Lock()
         threading.Thread(target=self._probe, name="diag-probe", daemon=True).start()
         threading.Thread(target=self._collect, name="diag", daemon=True).start()
@@ -162,7 +179,23 @@ class Diag:
         if now - self._power_t >= VCGENCMD_EVERY_S:      # Programmstart kostet: nicht alle 2 s
             self._power_t = now
             self._power = _vcgencmd_throttled()
-        return self._power
+        if self._power is not None:
+            return self._power
+        return self._hwmon_state()
+
+    def _hwmon_state(self) -> int | None:
+        """Ersatz ohne vcgencmd-Recht: Unterspannung jetzt vom Kernel-Fuehler, "seit dem Booten"
+        = seit dem Start von pynth gesehen. Drosselung ist so nicht lesbar."""
+        if self._volt_alarm is False:
+            self._volt_alarm = _rpi_volt_alarm()
+        if self._volt_alarm is None:
+            return None
+        now = _read(self._volt_alarm)
+        if now not in ("0", "1"):
+            return None
+        if now == "1":
+            self._undervolt_seen = True
+        return (UNDERVOLT if now == "1" else 0) | ((UNDERVOLT << SINCE_BOOT) if self._undervolt_seen else 0)
 
     def text(self) -> str:
         s = self.snap
