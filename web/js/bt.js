@@ -10,13 +10,13 @@ function setBt(b) {
     : !b.available ? tr('Bluetooth einrichten, einmal am Pi ausführen: {cmd}', {cmd: `<code>${esc(b.setup_cmd)}</code>`})
     : !b.setup ? tr('Für kurze Latenz einmal am Pi ausführen: {cmd}', {cmd: `<code>${esc(b.setup_cmd)}</code>`})
     : '';
-  $('#btscan').disabled = !!b.busy || !b.available;
+  $('#btscan').disabled = !!b.busy;              // ohne Adapter trotzdem klickbar: der Pi meldet den Grund
   if (b.last && !b.busy) { const m = $('#btmsg'); m.textContent = tr(b.last.msg); m.className = b.last.ok ? 'ok' : 'err'; }
   const list = $('#btlist'); list.innerHTML = '';
   for (const d of b.devices) {
     const row = document.createElement('div'); row.className = 'btdev';
     const st = d.connected ? tr('verbunden') : d.paired || d.trusted ? tr('gemerkt') : tr('gefunden');
-    row.innerHTML = `<span>${esc(d.name)} <small>${esc(st)}${d.rssi != null && !d.connected ? ' · ' + d.rssi + ' dBm' : ''}</small></span>`;
+    row.innerHTML = `<span>${esc(d.name)} <small>${d.midi ? 'MIDI · ' : ''}${esc(st)}${d.rssi != null && !d.connected ? ' · ' + d.rssi + ' dBm' : ''}</small></span>`;
     const btn = (text, url, ask) => { const x = document.createElement('button'); x.textContent = tr(text); x.disabled = !!b.busy;
       x.onclick = () => { if (!ask || confirm(tr(ask, {name: d.name}))) post(url, {address: d.address}); }; row.appendChild(x); };
     if (d.connected) btn('Trennen', '/api/bluetooth/disconnect');

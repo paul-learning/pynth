@@ -54,7 +54,11 @@ def _val(v):
 
 
 def parse_objects(text: str) -> tuple[dict | None, list[dict]]:
-    """Ausgabe von GetManagedObjects -> (Adapter, BLE-MIDI-Geraete). Adapter: erster gefundener."""
+    """Ausgabe von GetManagedObjects -> (Adapter, Geraete). Adapter: erster gefundener.
+
+    Geraete: alle mit Namen, dazu namenlose mit MIDI-Dienst. Viele Keyboards (z.B. LPK25 Wireless)
+    kuendigen den MIDI-Dienst beim Suchen nicht an, er ist erst nach dem Verbinden sichtbar: darum
+    nicht nur nach MIDI filtern, sondern MIDI-Geraete nur nach oben sortieren ("midi")."""
     try:
         objs = json.loads(text)["data"][0]
     except (ValueError, KeyError, IndexError, TypeError):
@@ -70,17 +74,19 @@ def parse_objects(text: str) -> tuple[dict | None, list[dict]]:
         if not d:
             continue
         uuids = [str(u).lower() for u in _val(d.get("UUIDs")) or []]
-        if MIDI_UUID not in uuids:
+        midi = MIDI_UUID in uuids
+        name = _val(d.get("Name"))
+        if not (midi or name):          # namenlose Funk-Bakens (Uhren, Tracker ...) weglassen
             continue
         addr = str(_val(d.get("Address")) or "")
         devices.append({
             "path": path, "address": addr,
-            "name": str(_val(d.get("Alias")) or _val(d.get("Name")) or addr),
+            "name": str(_val(d.get("Alias")) or name or addr), "midi": midi,
             "paired": bool(_val(d.get("Paired"))), "trusted": bool(_val(d.get("Trusted"))),
             "connected": bool(_val(d.get("Connected"))), "rssi": _val(d.get("RSSI")),
         })
-    # Verbundene zuerst, dann bekannte, dann nach Empfang (staerkster zuerst)
-    devices.sort(key=lambda d: (not d["connected"], not (d["paired"] or d["trusted"]),
+    # Verbundene zuerst, dann bekannte, dann MIDI, dann nach Empfang (staerkster zuerst)
+    devices.sort(key=lambda d: (not d["connected"], not (d["paired"] or d["trusted"]), not d["midi"],
                                 -(d["rssi"] if isinstance(d["rssi"], int) else -999), d["name"]))
     return adapter, devices
 
@@ -161,10 +167,12 @@ class Bluetooth:
         def run():
             try:
                 self.last = work()
-            except (OSError, subprocess.SubprocessError, ValueError) as e:
+            except Exception as e:      # busy darf nie haengen bleiben (Knopf waere sonst aus)
+                log.exception("Bluetooth-Aktion fehlgeschlagen")
                 self.last = {"ok": False, "msg": str(e)}
+            finally:
+                self.busy = None
             log.info("Bluetooth: %s", self.last["msg"])
-            self.busy = None
             self.on_change(self.status())
         threading.Thread(target=run, name="bluetooth", daemon=True).start()
         return True
@@ -190,7 +198,7 @@ class Bluetooth:
             _, devices = self._objects()
             if r.returncode != 0 and not devices:
                 return {"ok": False, "msg": last_line(r) or MSG_SCAN}
-            return {"ok": True, "msg": Msg("{n} Bluetooth-MIDI-Gerät(e) gefunden", n=len(devices))}
+            return {"ok": True, "msg": Msg("{n} Bluetooth-Gerät(e) gefunden", n=len(devices))}
         return self._background(MSG_SCAN, work)
 
     def connect(self, address) -> bool:

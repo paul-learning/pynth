@@ -34,17 +34,21 @@ def objects(lpk=None, powered=True):
         LPK_PATH: {"org.bluez.Device1": dev},
         "/org/bluez/hci0/dev_AA_AA_AA_AA_AA_AA": {"org.bluez.Device1": {   # Kopfhoerer, kein MIDI
             "Address": _v("s", "AA:AA:AA:AA:AA:AA"), "Name": _v("s", "Kopfhoerer"),
-            "UUIDs": _v("as", ["0000110b-0000-1000-8000-00805f9b34fb"]), "Connected": _v("b", True)}},
+            "UUIDs": _v("as", ["0000110b-0000-1000-8000-00805f9b34fb"]), "RSSI": _v("n", -40)}},
+        "/org/bluez/hci0/dev_CC_CC_CC_CC_CC_CC": {"org.bluez.Device1": {   # namenloser Funk-Baken
+            "Address": _v("s", "CC:CC:CC:CC:CC:CC"), "RSSI": _v("n", -30)}},
         "/org/bluez/hci0/dev_BB_BB_BB_BB_BB_BB": {"org.bluez.Device1": {
             "Address": _v("s", "BB:BB:BB:BB:BB:BB"), "Paired": _v("b", True), "Connected": _v("b", True),
             "UUIDs": _v("as", [btmidi.MIDI_UUID])}},
     }]})
 
 
-def test_nur_midi_geraete_verbundene_zuerst():
+def test_geraete_mit_namen_midi_und_verbundene_zuerst():
     adapter, devs = btmidi.parse_objects(objects())
     assert adapter == {"path": "/org/bluez/hci0", "powered": True, "discovering": False}
-    assert [d["name"] for d in devs] == ["BB:BB:BB:BB:BB:BB", "LPK25 Wireless"]   # ohne Name: Adresse
+    # ohne Name: Adresse; Kopfhoerer (kein MIDI) hinten, namenlose Baken gar nicht
+    assert [d["name"] for d in devs] == ["BB:BB:BB:BB:BB:BB", "LPK25 Wireless", "Kopfhoerer"]
+    assert [d["midi"] for d in devs] == [True, True, False]
     lpk = devs[1]
     assert lpk["path"] == LPK_PATH and lpk["rssi"] == -60 and not lpk["paired"]
     assert btmidi.parse_objects("") == (None, [])
@@ -146,6 +150,23 @@ def test_unbekannt_und_ungueltig(bt, monkeypatch):
         bt.forget("D4:F5:13:00:11:22; rm -rf /")
     bt.connect("11:22:33:44:55:66")                                      # nicht (mehr) in Reichweite
     assert _wait(bt) == {"ok": False, "msg": btmidi.MSG_NOT_FOUND}
+
+
+def test_lpk25_ohne_midi_dienst_beim_suchen_wird_gelistet():
+    """Das LPK25 Wireless zeigt den MIDI-Dienst erst nach dem Verbinden: trotzdem in der Liste."""
+    text = objects().replace(btmidi.MIDI_UUID.upper(), "0000180a-0000-1000-8000-00805f9b34fb")
+    _, devs = btmidi.parse_objects(text)
+    assert "LPK25 Wireless" in [d["name"] for d in devs]
+
+
+def test_unerwarteter_fehler_gibt_knopf_wieder_frei(bt, monkeypatch):
+    def kaputt(args, timeout=0):
+        if "GetManagedObjects" in args:
+            return _Res(0, objects())
+        raise RuntimeError("kaputt")
+    monkeypatch.setattr(bt, "_run", kaputt)
+    assert bt.scan() is True
+    assert _wait(bt)["ok"] is False and bt.busy is None
 
 
 def test_nur_eine_aktion_gleichzeitig(bt, monkeypatch):

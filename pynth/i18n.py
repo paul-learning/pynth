@@ -588,7 +588,7 @@ EN = {
     "Verbinde mit {name} ...": "Connecting to {name} ...",
     "Trenne {name} ...": "Disconnecting {name} ...",
     "Vergesse {name} ...": "Forgetting {name} ...",
-    "{n} Bluetooth-MIDI-Gerät(e) gefunden": "{n} Bluetooth MIDI device(s) found",
+    "{n} Bluetooth-Gerät(e) gefunden": "{n} Bluetooth device(s) found",
     "Verbunden mit {name}": "Connected to {name}",
     "{name} getrennt": "{name} disconnected",
     "{name} vergessen": "{name} forgotten",
