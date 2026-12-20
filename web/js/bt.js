@@ -7,7 +7,8 @@ function setBt(b) {
     : !b.powered ? tr('Bluetooth ist aus')
     : con.length ? tr('verbunden: {names}', {names: con.map(d => d.name).join(', ')}) : tr('kein Gerät verbunden');
   $('#btstate').innerHTML = b.busy ? esc(tr(b.busy))
-    : !b.setup && b.available ? tr('Für kurze Latenz einmal am Pi ausführen: {cmd}', {cmd: `<code>${esc(b.setup_cmd)}</code>`})
+    : !b.available ? tr('Bluetooth einrichten, einmal am Pi ausführen: {cmd}', {cmd: `<code>${esc(b.setup_cmd)}</code>`})
+    : !b.setup ? tr('Für kurze Latenz einmal am Pi ausführen: {cmd}', {cmd: `<code>${esc(b.setup_cmd)}</code>`})
     : '';
   $('#btscan').disabled = !!b.busy || !b.available;
   if (b.last && !b.busy) { const m = $('#btmsg'); m.textContent = tr(b.last.msg); m.className = b.last.ok ? 'ok' : 'err'; }
