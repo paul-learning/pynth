@@ -256,11 +256,11 @@ Das Skript schaltet Bluetooth an (rfkill, auch nach dem Booten) und stellt in
 kommt jede Note spürbar später; `deploy/btconf.py`). pynth muss dafür nicht neu starten.
 
 Koppeln in der Web-UI, Karte **Bluetooth-MIDI**: am Gerät Pairing starten (LPK25: Taste **PAIR**),
-„Geräte suchen“ (ca. 10 s), dann „Verbinden“. Der Pi merkt sich das Gerät (koppeln + vertrauen)
+„Geräte suchen“ (ca. 10 s), dann „Verbinden“. Der Pi merkt sich das Gerät (vertraut, ohne Koppeln)
 und verbindet es von selbst wieder, sobald es eingeschaltet ist. Es erscheint unter MIDI als
 „LPK25 Wireless (Bluetooth)“, wie ein USB-Keyboard: Noten, CC, Learn. Es ist auch ein MIDI-Ausgang,
 mit Sync = Master bekommt es also die Clock (beim LPK25 den Arpeggiator auf **EXT SYNC** stellen).
-„Vergessen“ löscht die Kopplung (z.B. bevor das Gerät zurückgeht).
+„Vergessen“ vergisst das Gerät (z.B. bevor das Gerät zurückgeht).
 
 Grenzen: Raspberry Pi OS baut BlueZ mit MIDI (`--enable-midi`), andere Systeme nicht immer (das
 Skript warnt). Auf Pi 3/4/Zero teilen sich WLAN und Bluetooth einen Funkchip: im Hotspot-Betrieb mit

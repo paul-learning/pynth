@@ -97,9 +97,9 @@ class _Res:
 class FakeBluez:
     """Ersetzt subprocess fuer Bluetooth: merkt sich Aufrufe, Zustand wie bluetoothd."""
 
-    def __init__(self, pair_ok=True, connect_ok=True, powered=True):
+    def __init__(self, pair_ok=True, connect_ok=True, powered=True, fails=0):
         self.calls, self.state, self.powered = [], {}, powered
-        self.pair_ok, self.connect_ok = pair_ok, connect_ok
+        self.pair_ok, self.connect_ok, self.fails = pair_ok, connect_ok, fails
 
     def __call__(self, args, timeout=0):
         self.calls.append(args)
@@ -117,6 +117,9 @@ class FakeBluez:
                 return _Res(0, "Pairing successful\n")
             return _Res(1, "Failed to pair: org.bluez.Error.AuthenticationFailed\n")
         if args[-1] == "Connect":
+            if self.fails:                  # Geraet noch nicht gefunden: die ersten Versuche scheitern
+                self.fails -= 1
+                return _Res(1, err="Call failed: Connection timed out\n")
             if self.connect_ok:
                 self.state["Connected"] = True
                 return _Res()
@@ -137,36 +140,51 @@ def bt(monkeypatch, tmp_path):
     seen = []
     b = btmidi.Bluetooth(on_change=seen.append, conf=str(tmp_path / "main.conf"))
     monkeypatch.setattr(btmidi.shutil, "which", lambda n: "/usr/bin/" + n)
-    b.seen = seen
+    b.seen, b.scans, b.now = seen, [], [0.0]
+
+    class Scan:
+        def __init__(self, args):
+            self.args, self.stopped = args, False
+            b.scans.append(self)
+
+        def terminate(self):
+            self.stopped = True
+    monkeypatch.setattr(b, "_start", Scan)
+    monkeypatch.setattr(b, "_clock", lambda: b.now[0])
+    monkeypatch.setattr(b, "_sleep", lambda s: b.now.__setitem__(0, b.now[0] + s))
     return b
 
 
-def test_verbinden_koppelt_vertraut_verbindet(bt, monkeypatch):
+def test_verbinden_vertraut_und_verbindet_ohne_koppeln(bt, monkeypatch):
+    """Das LPK25 kann nicht koppeln, und der Versuch kostete am Pi so lange, dass es nicht mehr sendete."""
     fake = FakeBluez(powered=False)
     monkeypatch.setattr(bt, "_run", fake)
     assert bt.connect("e4:e1:12:cc:9a:d3") is True
     assert str(_wait(bt)["msg"]) == "Verbunden mit Akai LPK25 Wireless" and bt.last["ok"]
-    assert fake.powered and fake.state == {"Paired": True, "Trusted": True, "Connected": True}
-    assert any(a[0] == "bluetoothctl" and "pair" in a and "NoInputNoOutput" in a for a in fake.calls)
+    assert fake.powered and fake.state == {"Trusted": True, "Connected": True}
+    assert not any("pair" in a for a in fake.calls)
+    assert bt.scans[0].args[-2:] == ["scan", "on"] and bt.scans[0].stopped      # Suche lief mit
     assert bt.seen[0]["busy"] and bt.seen[-1]["busy"] is None          # Web-UI sieht Anfang und Ende
     st = bt.status()
     assert st["available"] and st["powered"] and not st["setup"]
     assert st["devices"][1]["connected"] and "path" not in st["devices"][0]
 
 
-def test_koppeln_geht_nicht_verbindet_trotzdem(bt, monkeypatch):
-    """Manche BLE-MIDI-Geraete koppeln nicht (kein Bonding): verbinden und vertrauen reicht."""
-    fake = FakeBluez(pair_ok=False)
+def test_verbinden_versucht_es_weiter_bis_das_geraet_auftaucht(bt, monkeypatch):
+    fake = FakeBluez(fails=3)
     monkeypatch.setattr(bt, "_run", fake)
     bt.connect("E4:E1:12:CC:9A:D3")
     assert _wait(bt)["ok"] and fake.state == {"Trusted": True, "Connected": True}
+    assert sum(a[-1] == "Connect" for a in fake.calls) == 4
 
 
 def test_verbinden_fehlgeschlagen_meldet_grund(bt, monkeypatch):
-    monkeypatch.setattr(bt, "_run", FakeBluez(connect_ok=False))
+    fake = FakeBluez(connect_ok=False)
+    monkeypatch.setattr(bt, "_run", fake)
     bt.connect("E4:E1:12:CC:9A:D3")
     last = _wait(bt)
     assert not last["ok"] and str(last["msg"]).endswith("Call failed: Device not available")
+    assert bt.now[0] >= btmidi.CONNECT_SECONDS and bt.scans[0].stopped     # gibt nach der Frist auf
 
 
 def test_unbekannt_und_ungueltig(bt, monkeypatch):
