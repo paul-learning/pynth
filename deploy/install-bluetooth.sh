@@ -37,7 +37,7 @@ echo "== Funk an"
 if command -v rfkill >/dev/null; then
     rfkill unblock bluetooth || true
 fi
-if grep -qs "^dtoverlay=disable-bt" /boot/firmware/config.txt /boot/config.txt; then
+if grep -qs "^[[:space:]]*dtoverlay=disable-bt" /boot/firmware/config.txt /boot/config.txt; then
     echo "   WARNUNG: config.txt hat dtoverlay=disable-bt, Bluetooth ist damit ganz aus."
     echo "   Zeile entfernen und neu starten, dann dieses Skript nochmal."
 fi
@@ -53,13 +53,18 @@ chmod 0644 "$CONF"                  # pynth liest, ob eingerichtet (btmidi.py)
 echo "== Dienst"
 systemctl enable bluetooth.service >/dev/null 2>&1 || true
 systemctl restart bluetooth.service
-sleep 2
-bluetoothctl power on >/dev/null 2>&1 || true
+# Der Funkchip (am Pi ueber UART) meldet sich nach dem Neustart erst nach ein paar Sekunden
+for _ in $(seq 15); do
+    sleep 1
+    bluetoothctl show 2>/dev/null | grep -q "Powered: yes" && break
+    bluetoothctl power on >/dev/null 2>&1 || true
+done
 if bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; then
     echo
     echo "Fertig. Web-UI > Bluetooth-MIDI: am Keyboard Pairing starten (LPK25: PAIR), dann"
     echo "\"Geraete suchen\" und \"Verbinden\"."
 else
-    echo "Bluetooth ist nicht an:  bluetoothctl show,  journalctl -u bluetooth -e,  rfkill list"
+    echo "Bluetooth ist nicht an. Adapter: $(bluetoothctl list 2>/dev/null | head -1 || true)"
+    echo "Pruefen:  bluetoothctl show,  rfkill list,  systemctl status bluetooth hciuart,  journalctl -u bluetooth -e"
     exit 1
 fi
