@@ -126,6 +126,10 @@
   #wifilist button { display:flex; justify-content:space-between; text-align:left; }
   #wifilist button.sel { border-color:var(--acc); }
   #wifilist small { color:var(--dim); }
+  #btlist { display:flex; flex-direction:column; gap:6px; margin:8px 0; max-width:520px; }
+  #btlist .btdev { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  #btlist .btdev span { flex:1; min-width:140px; }
+  #btlist small { color:var(--dim); }
   #wifimsg.err { color:var(--learn); } #wifimsg.ok { color:#46a758; }
   #sys summary { cursor:pointer; list-style:none; display:flex; gap:10px; align-items:baseline; }
   #sys summary h2 { margin:0; }

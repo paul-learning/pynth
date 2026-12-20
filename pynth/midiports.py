@@ -7,6 +7,10 @@ z.B. "rtpmidid:MacBook 128:1". pynth sieht ihn wie ein USB-Keyboard: als Eingang
 Noten, CC, Clock) und als Ausgang (clockout.py: MIDI-Clock, Start, Stop). Feste Gegenstellen
 (`[connect_to]` in /etc/rtpmidid/default.ini) verbinden sich, sobald pynth ihren Port oeffnet.
 
+Bluetooth-MIDI (BLE, z.B. Akai LPK25 Wireless): bluetoothd legt fuer ein verbundenes Geraet einen
+ALSA-Client mit dessen Namen an, der Port heisst "<Name> Bluetooth" (BlueZ profiles/midi/midi.c),
+z.B. "LPK25 Wireless:LPK25 Wireless Bluetooth 129:0". Koppeln und Verbinden: btmidi.py.
+
 Namen wie von rtmidi unter Linux: "<ALSA-Client>:<Port> <Client-Nr>:<Port-Nr>".
 """
 from __future__ import annotations
@@ -23,6 +27,7 @@ NET_CLIENT = "rtpmidid"
 NET_CONTROL = ("Network", "Network Export")
 SEQ_CLIENTS = "/proc/asound/seq/clients"
 NET_PARAM = "looper.netmidi"                    # Schalter in der Web-UI (Looper, neben Sync)
+BT_SUFFIX = " Bluetooth"                        # Portname von BlueZ: "<Geraet> Bluetooth"
 _NUM = re.compile(r"\s+\d+:\d+$")
 
 
@@ -35,6 +40,11 @@ def split(name: str) -> tuple[str, str]:
 
 def is_network(name: str) -> bool:
     return split(name)[0] == NET_CLIENT
+
+
+def is_bluetooth(name: str) -> bool:
+    client, port = split(name)
+    return bool(client) and port == client + BT_SUFFIX
 
 
 def net_allowed(values) -> bool:
@@ -53,9 +63,12 @@ def usable(name: str, net: bool = True) -> bool:
 
 
 def label(name: str):
-    """Anzeige in der Web-UI: Netzwerk-Ports als "<Gegenstelle> (Netzwerk)", sonst der Name."""
+    """Anzeige in der Web-UI: Netzwerk-Ports als "<Gegenstelle> (Netzwerk)", Bluetooth-Geraete als
+    "<Geraet> (Bluetooth)", sonst der Name."""
     if is_network(name):
         return Msg("{name} (Netzwerk)", name=split(name)[1])
+    if is_bluetooth(name):
+        return Msg("{name} (Bluetooth)", name=split(name)[0])
     return name
 
 

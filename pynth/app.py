@@ -223,7 +223,8 @@ def build_displays(args, poller, params):
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
               save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT,
               audio=None, recorder=None, encoders=None, clock_out=None):
-    """Web-UI samt WLAN, System und Diagnose (auch fuer tests/test_web.py)."""
+    """Web-UI samt WLAN, Bluetooth-MIDI, System und Diagnose (auch fuer tests/test_web.py)."""
+    from .btmidi import Bluetooth
     from .diag import Diag
     from .system import Busy, System
     from .update import Updater
@@ -235,13 +236,14 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
         if save_state:
             save_state()
     wifi = Wifi(on_change=lambda st: bus.publish(events.WIFI, st), repo=repo)
+    bluetooth = Bluetooth(on_change=lambda st: bus.publish(events.BLUETOOTH, st), repo=repo)
     busy = Busy()                                       # Ausschalten und Update nie gleichzeitig
     system = System(bus.publish, before_shutdown, repo, busy)
     updater = Updater(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent, busy=busy)
     diag = Diag(engine, subscribers=bus.count)
     return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, updater,
                   diag, allow_hosts=allow_hosts, audio=audio, recorder=recorder, encoders=encoders,
-                  clock_out=clock_out)
+                  clock_out=clock_out, bluetooth=bluetooth)
 
 
 # ------------------------------ Laufen -------------------------------------

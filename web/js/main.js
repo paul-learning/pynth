@@ -25,6 +25,7 @@ async function init() {
   es.addEventListener('looper', e => setLooper(JSON.parse(e.data)));
   es.addEventListener('status', e => setStatus(JSON.parse(e.data)));
   es.addEventListener('wifi', e => setWifi(JSON.parse(e.data)));
+  es.addEventListener('bluetooth', e => setBt(JSON.parse(e.data)));
   es.addEventListener('system', e => showSystem(JSON.parse(e.data)));
   es.addEventListener('update', e => showUpdate(JSON.parse(e.data)));
   es.addEventListener('recorder', e => setRec(JSON.parse(e.data)));

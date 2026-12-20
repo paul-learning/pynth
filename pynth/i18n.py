@@ -562,6 +562,39 @@ EN = {
     "Der neue Stand ({new}) startete nicht, Zurücksetzen fehlgeschlagen. Per SSH: git reset --hard {old}":
         "The new version ({new}) did not start, going back failed. Via SSH: git reset --hard {old}",
     "Starte Pynth neu ... die Seite lädt gleich von selbst neu.": "Restarting Pynth ... the page reloads by itself shortly.",
+    # Bluetooth-MIDI (btmidi.py, web/js/bt.js)
+    "Bluetooth-MIDI": "Bluetooth MIDI",
+    "Kabellose Keyboards und Controller (BLE-MIDI, z.B. Akai LPK25 Wireless): am Gerät Pairing starten (beim LPK25 die Taste PAIR), „Geräte suchen“, dann „Verbinden“. Der Pi merkt sich das Gerät und verbindet es wieder, sobald es eingeschaltet ist. Es erscheint dann wie ein USB-Keyboard unter MIDI.":
+        "Wireless keyboards and controllers (BLE MIDI, e.g. Akai LPK25 Wireless): start pairing on the device (LPK25: the PAIR button), “Search devices”, then “Connect”. The Pi remembers the device and reconnects it as soon as it is switched on. It then shows up under MIDI like a USB keyboard.",
+    "Geräte suchen": "Search devices",
+    "kein Bluetooth": "no Bluetooth",
+    "Bluetooth ist aus": "Bluetooth is off",
+    "verbunden: {names}": "connected: {names}",
+    "kein Gerät verbunden": "no device connected",
+    "Für kurze Latenz einmal am Pi ausführen: {cmd}": "For low latency, run once on the Pi: {cmd}",
+    "verbunden": "connected",
+    "gemerkt": "remembered",
+    "gefunden": "found",
+    "Trennen": "Disconnect",
+    "Vergessen": "Forget",
+    "„{name}“ vergessen? Es verbindet sich dann nicht mehr von selbst, zum Verbinden neu koppeln.":
+        "Forget “{name}”? It will no longer reconnect by itself; pair it again to connect.",
+    "noch keine Geräte: am Gerät Pairing starten, dann suchen": "no devices yet: start pairing on the device, then search",
+    "Kein Bluetooth am Pi gefunden": "No Bluetooth found on the Pi",
+    "Suche Bluetooth-MIDI-Geräte ...": "Searching for Bluetooth MIDI devices ...",
+    "Gerät nicht gefunden: am Gerät Pairing starten (z.B. PAIR drücken) und neu suchen":
+        "Device not found: start pairing on the device (e.g. press PAIR) and search again",
+    "Verbinde mit {name} ...": "Connecting to {name} ...",
+    "Trenne {name} ...": "Disconnecting {name} ...",
+    "Vergesse {name} ...": "Forgetting {name} ...",
+    "{n} Bluetooth-MIDI-Gerät(e) gefunden": "{n} Bluetooth MIDI device(s) found",
+    "Verbunden mit {name}": "Connected to {name}",
+    "{name} getrennt": "{name} disconnected",
+    "{name} vergessen": "{name} forgotten",
+    "Bluetooth lässt sich nicht einschalten: {err}": "Cannot switch Bluetooth on: {err}",
+    "Verbinden mit {name} fehlgeschlagen: {err}": "Connecting to {name} failed: {err}",
+    "{name} (Bluetooth)": "{name} (Bluetooth)",
+    "Bluetooth ist gerade beschaeftigt": "Bluetooth is busy right now",
 }
 
 

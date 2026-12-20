@@ -21,6 +21,7 @@
 <script defer src="/js/live.js"></script>
 <script defer src="/js/main.js"></script>
 <script defer src="/js/wifi.js"></script>
+<script defer src="/js/bt.js"></script>
 <script defer src="/js/system.js"></script>
 <script defer src="/js/rec.js"></script>
 </head>
@@ -159,6 +160,16 @@
      http://pynth.home (oder http://10.42.0.1) erreichbar. Gespeicherte WLANs sind markiert: antippen und ohne Passwort
      „Verbinden“. Beim Wechsel ins WLAN wird der Hotspot getrennt: Tablet ins gleiche WLAN und http://pynth.local öffnen.
      Klappt es nicht (z.B. falsches Passwort), kommt der Hotspot nach ca. 1–2 Minuten zurück.</p>
+</details>
+<details class="card" id="bt">
+  <summary><h2>Bluetooth-MIDI</h2><span id="btsum" class="legend" style="margin:0">...</span></summary>
+  <p class="legend" style="margin-top:0">Kabellose Keyboards und Controller (BLE-MIDI, z.B. Akai LPK25 Wireless): am Gerät
+     Pairing starten (beim LPK25 die Taste PAIR), „Geräte suchen“, dann „Verbinden“. Der Pi merkt sich das Gerät und
+     verbindet es wieder, sobald es eingeschaltet ist. Es erscheint dann wie ein USB-Keyboard unter MIDI.</p>
+  <p id="btstate" class="legend"></p>
+  <div class="slots"><button id="btscan">Geräte suchen</button></div>
+  <div id="btlist"></div>
+  <p id="btmsg"></p>
 </details>
 <details class="card" id="rec">
   <summary><h2>Aufnahmen</h2><span id="recsum" class="legend" style="margin:0">...</span></summary>
