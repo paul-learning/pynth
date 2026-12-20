@@ -14,41 +14,72 @@ btconf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(btconf)
 
 LPK = "LPK25 Wireless:LPK25 Wireless Bluetooth 129:0"
-LPK_PATH = "/org/bluez/hci0/dev_D4_F5_13_00_11_22"
-
-
-def _v(t, d):
-    return {"type": t, "data": d}
+LPK_PATH = "/org/bluez/hci0/dev_E4_E1_12_CC_9A_D3"
 
 
 def objects(lpk=None, powered=True):
-    """So sieht `busctl --json=short call org.bluez / ...GetManagedObjects` aus."""
-    dev = {"Address": _v("s", "D4:F5:13:00:11:22"), "Name": _v("s", "LPK25 Wireless"),
-           "Alias": _v("s", "LPK25 Wireless"), "Paired": _v("b", False), "Trusted": _v("b", False),
-           "Connected": _v("b", False), "RSSI": _v("n", -60),
-           "UUIDs": _v("as", ["00001800-0000-1000-8000-00805f9b34fb", btmidi.MIDI_UUID.upper()])}
-    dev.update({k: _v("b", v) for k, v in (lpk or {}).items()})
-    return json.dumps({"type": "a{oa{sa{sv}}}", "data": [{
-        "/org/bluez": {"org.bluez.AgentManager1": {}},
-        "/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": _v("b", powered), "Discovering": _v("b", False)}},
-        LPK_PATH: {"org.bluez.Device1": dev},
-        "/org/bluez/hci0/dev_AA_AA_AA_AA_AA_AA": {"org.bluez.Device1": {   # Kopfhoerer, kein MIDI
-            "Address": _v("s", "AA:AA:AA:AA:AA:AA"), "Name": _v("s", "Kopfhoerer"),
-            "UUIDs": _v("as", ["0000110b-0000-1000-8000-00805f9b34fb"]), "Connected": _v("b", True)}},
-        "/org/bluez/hci0/dev_BB_BB_BB_BB_BB_BB": {"org.bluez.Device1": {
-            "Address": _v("s", "BB:BB:BB:BB:BB:BB"), "Paired": _v("b", True), "Connected": _v("b", True),
-            "UUIDs": _v("as", [btmidi.MIDI_UUID])}},
-    }]})
+    """Was bluetoothd anbietet: Pfad -> (Interface, Eigenschaften)."""
+    dev = {"Address": "E4:E1:12:CC:9A:D3", "Alias": "Akai LPK25 Wireless", "Paired": False,
+           "Trusted": False, "Connected": False,
+           "UUIDs": ["00001800-0000-1000-8000-00805f9b34fb", btmidi.MIDI_UUID.upper()]}
+    dev.update(lpk or {})
+    return {
+        "/org/bluez/hci0": ("org.bluez.Adapter1", {"Powered": powered, "Discovering": False}),
+        LPK_PATH: ("org.bluez.Device1", dev),
+        LPK_PATH + "/service0010": ("org.bluez.GattService1", {}),          # Unterobjekt: kein Geraet
+        "/org/bluez/hci0/dev_AA_AA_AA_AA_AA_AA": ("org.bluez.Device1", {   # Kopfhoerer, kein MIDI
+            "Address": "AA:AA:AA:AA:AA:AA", "Alias": "Kopfhoerer", "Paired": False, "Trusted": False,
+            "Connected": False, "UUIDs": ["0000110b-0000-1000-8000-00805f9b34fb"]}),
+        "/org/bluez/hci0/dev_CC_CC_CC_CC_CC_CC": ("org.bluez.Device1", {   # namenloser Funk-Baken
+            "Address": "CC:CC:CC:CC:CC:CC", "Alias": "CC-CC-CC-CC-CC-CC", "Paired": False,
+            "Trusted": False, "Connected": False, "UUIDs": []}),
+        "/org/bluez/hci0/dev_BB_BB_BB_BB_BB_BB": ("org.bluez.Device1", {   # ohne Name, aber MIDI
+            "Address": "BB:BB:BB:BB:BB:BB", "Alias": "BB-BB-BB-BB-BB-BB", "Paired": True,
+            "Trusted": False, "Connected": True, "UUIDs": [btmidi.MIDI_UUID]}),
+    }
 
 
-def test_nur_midi_geraete_verbundene_zuerst():
-    adapter, devs = btmidi.parse_objects(objects())
+TYPES = {bool: "b", str: "s", list: "as"}
+
+
+def busctl(objs, args):
+    """Antwort wie `busctl --list tree` bzw. `busctl --json=short get-property` (eine Zeile je Wert)."""
+    if args[:3] == ["busctl", "--list", "tree"]:
+        return _Res(0, "/\n/org\n/org/bluez\n" + "".join(p + "\n" for p in objs))
+    path, iface, names = args[4], args[5], args[6:]
+    if path not in objs or objs[path][0] != iface:
+        return _Res(1, err="Failed to get property: Unknown object")
+    props, out = objs[path][1], ""
+    for n in names:
+        if n not in props:
+            return _Res(1, out, f"Failed to get property {n}")
+        out += json.dumps({"type": TYPES[type(props[n])], "data": props[n]}) + "\n"
+    return _Res(0, out)
+
+
+def parse(objs):
+    b = btmidi.Bluetooth()
+    b._run = lambda args, timeout=0: busctl(objs, args)
+    return b._objects()
+
+
+def test_geraete_mit_namen_midi_und_verbundene_zuerst(monkeypatch):
+    monkeypatch.setattr(btmidi.shutil, "which", lambda n: "/usr/bin/" + n)
+    adapter, devs = parse(objects())
     assert adapter == {"path": "/org/bluez/hci0", "powered": True, "discovering": False}
-    assert [d["name"] for d in devs] == ["BB:BB:BB:BB:BB:BB", "LPK25 Wireless"]   # ohne Name: Adresse
+    # ohne Name: Adresse; Kopfhoerer (kein MIDI) hinten, namenlose Baken gar nicht
+    assert [d["name"] for d in devs] == ["BB:BB:BB:BB:BB:BB", "Akai LPK25 Wireless", "Kopfhoerer"]
+    assert [d["midi"] for d in devs] == [True, True, False]
     lpk = devs[1]
-    assert lpk["path"] == LPK_PATH and lpk["rssi"] == -60 and not lpk["paired"]
-    assert btmidi.parse_objects("") == (None, [])
-    assert btmidi.parse_objects('{"type": "a{oa{sa{sv}}}", "data": [{}]}') == (None, [])
+    assert lpk["path"] == LPK_PATH and not lpk["paired"]
+    assert btmidi.parse_props("", ["A"]) is None and btmidi.parse_props("kaputt\n", ["A"]) is None
+
+
+def test_lpk25_ohne_midi_dienst_beim_suchen_wird_gelistet(monkeypatch):
+    """Das LPK25 Wireless zeigt den MIDI-Dienst erst nach dem Verbinden: trotzdem in der Liste."""
+    monkeypatch.setattr(btmidi.shutil, "which", lambda n: "/usr/bin/" + n)
+    _, devs = parse(objects({"UUIDs": []}))
+    assert "Akai LPK25 Wireless" in [d["name"] for d in devs]
 
 
 def test_port_anzeige_bluetooth():
@@ -72,8 +103,8 @@ class FakeBluez:
 
     def __call__(self, args, timeout=0):
         self.calls.append(args)
-        if "GetManagedObjects" in args:
-            return _Res(0, objects(self.state, self.powered))
+        if args[:3] == ["busctl", "--list", "tree"] or "get-property" in args:
+            return busctl(objects(self.state, self.powered), args)
         if args[:2] == ["busctl", "set-property"]:
             if args[-3] == "Powered":
                 self.powered = True
@@ -113,8 +144,8 @@ def bt(monkeypatch, tmp_path):
 def test_verbinden_koppelt_vertraut_verbindet(bt, monkeypatch):
     fake = FakeBluez(powered=False)
     monkeypatch.setattr(bt, "_run", fake)
-    assert bt.connect("d4:f5:13:00:11:22") is True
-    assert str(_wait(bt)["msg"]) == "Verbunden mit LPK25 Wireless" and bt.last["ok"]
+    assert bt.connect("e4:e1:12:cc:9a:d3") is True
+    assert str(_wait(bt)["msg"]) == "Verbunden mit Akai LPK25 Wireless" and bt.last["ok"]
     assert fake.powered and fake.state == {"Paired": True, "Trusted": True, "Connected": True}
     assert any(a[0] == "bluetoothctl" and "pair" in a and "NoInputNoOutput" in a for a in fake.calls)
     assert bt.seen[0]["busy"] and bt.seen[-1]["busy"] is None          # Web-UI sieht Anfang und Ende
@@ -127,13 +158,13 @@ def test_koppeln_geht_nicht_verbindet_trotzdem(bt, monkeypatch):
     """Manche BLE-MIDI-Geraete koppeln nicht (kein Bonding): verbinden und vertrauen reicht."""
     fake = FakeBluez(pair_ok=False)
     monkeypatch.setattr(bt, "_run", fake)
-    bt.connect("D4:F5:13:00:11:22")
+    bt.connect("E4:E1:12:CC:9A:D3")
     assert _wait(bt)["ok"] and fake.state == {"Trusted": True, "Connected": True}
 
 
 def test_verbinden_fehlgeschlagen_meldet_grund(bt, monkeypatch):
     monkeypatch.setattr(bt, "_run", FakeBluez(connect_ok=False))
-    bt.connect("D4:F5:13:00:11:22")
+    bt.connect("E4:E1:12:CC:9A:D3")
     last = _wait(bt)
     assert not last["ok"] and str(last["msg"]).endswith("Call failed: Device not available")
 
@@ -141,11 +172,21 @@ def test_verbinden_fehlgeschlagen_meldet_grund(bt, monkeypatch):
 def test_unbekannt_und_ungueltig(bt, monkeypatch):
     monkeypatch.setattr(bt, "_run", FakeBluez())
     with pytest.raises(ValueError):
-        bt.connect("D4:F5:13:00:11")
+        bt.connect("E4:E1:12:CC:9A")
     with pytest.raises(ValueError):
-        bt.forget("D4:F5:13:00:11:22; rm -rf /")
+        bt.forget("E4:E1:12:CC:9A:D3; rm -rf /")
     bt.connect("11:22:33:44:55:66")                                      # nicht (mehr) in Reichweite
     assert _wait(bt) == {"ok": False, "msg": btmidi.MSG_NOT_FOUND}
+
+
+def test_unerwarteter_fehler_gibt_knopf_wieder_frei(bt, monkeypatch):
+    def kaputt(args, timeout=0):
+        if args[:3] == ["busctl", "--list", "tree"] or "get-property" in args:
+            return busctl(objects(), args)
+        raise RuntimeError("kaputt")
+    monkeypatch.setattr(bt, "_run", kaputt)
+    assert bt.scan() is True
+    assert _wait(bt)["ok"] is False and bt.busy is None
 
 
 def test_nur_eine_aktion_gleichzeitig(bt, monkeypatch):
@@ -157,9 +198,9 @@ def test_nur_eine_aktion_gleichzeitig(bt, monkeypatch):
 def test_vergessen_ruft_remove_device(bt, monkeypatch):
     fake = FakeBluez()
     monkeypatch.setattr(bt, "_run", fake)
-    bt.forget("D4:F5:13:00:11:22")
+    bt.forget("E4:E1:12:CC:9A:D3")
     assert _wait(bt)["ok"]
-    assert ["RemoveDevice", "o", LPK_PATH] == fake.calls[-2][-3:]       # danach: Status fuer die UI
+    assert any(c[-3:] == ["RemoveDevice", "o", LPK_PATH] for c in fake.calls)
 
 
 def test_ohne_bluetooth(bt, monkeypatch):
@@ -167,7 +208,7 @@ def test_ohne_bluetooth(bt, monkeypatch):
     st = bt.status()
     assert st["available"] is False and st["devices"] == []
     with pytest.raises(ValueError):
-        bt.connect("D4:F5:13:00:11:22")
+        bt.connect("E4:E1:12:CC:9A:D3")
 
 
 NEW = """[General]

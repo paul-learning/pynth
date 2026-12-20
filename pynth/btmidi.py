@@ -9,7 +9,7 @@ USB-Keyboard (midi.py), und clockout.py schickt die Clock auch dorthin. Gekoppel
 Geraete verbindet bluetoothd selbst wieder, sobald sie eingeschaltet sind.
 
 Wie pynth mit bluetoothd spricht (beides ohne root, die D-Bus-Regel von BlueZ erlaubt org.bluez):
-- Zustand: `busctl --json=short call org.bluez / ...ObjectManager GetManagedObjects`.
+- Zustand: `busctl --list tree org.bluez`, dann `busctl --json=short get-property` je Objekt.
 - Suchen: `bluetoothctl --timeout N scan on` (die Suche laeuft nur, solange der Aufrufer lebt).
 - Koppeln: `bluetoothctl --agent NoInputNoOutput pair` ("Just Works", ohne PIN).
 - Vertrauen, Verbinden, Trennen, Vergessen: `busctl call/set-property` auf dem Geraet.
@@ -53,36 +53,47 @@ def _val(v):
     return v.get("data") if isinstance(v, dict) and "type" in v else v
 
 
-def parse_objects(text: str) -> tuple[dict | None, list[dict]]:
-    """Ausgabe von GetManagedObjects -> (Adapter, BLE-MIDI-Geraete). Adapter: erster gefundener."""
-    try:
-        objs = json.loads(text)["data"][0]
-    except (ValueError, KeyError, IndexError, TypeError):
-        return None, []
-    adapter, devices = None, []
-    for path in sorted(objs):
-        ifaces = objs[path]
-        if ADAPTER in ifaces and adapter is None:
-            a = ifaces[ADAPTER]
-            adapter = {"path": path, "powered": bool(_val(a.get("Powered"))),
-                       "discovering": bool(_val(a.get("Discovering")))}
-        d = ifaces.get(DEVICE)
-        if not d:
-            continue
-        uuids = [str(u).lower() for u in _val(d.get("UUIDs")) or []]
-        if MIDI_UUID not in uuids:
-            continue
-        addr = str(_val(d.get("Address")) or "")
-        devices.append({
-            "path": path, "address": addr,
-            "name": str(_val(d.get("Alias")) or _val(d.get("Name")) or addr),
-            "paired": bool(_val(d.get("Paired"))), "trusted": bool(_val(d.get("Trusted"))),
-            "connected": bool(_val(d.get("Connected"))), "rssi": _val(d.get("RSSI")),
-        })
-    # Verbundene zuerst, dann bekannte, dann nach Empfang (staerkster zuerst)
-    devices.sort(key=lambda d: (not d["connected"], not (d["paired"] or d["trusted"]),
-                                -(d["rssi"] if isinstance(d["rssi"], int) else -999), d["name"]))
-    return adapter, devices
+ADAPTER_PROPS = ("Powered", "Discovering")
+DEVICE_PROPS = ("Address", "Alias", "Paired", "Trusted", "Connected", "UUIDs")
+_ADAPTER_PATH = re.compile(r"^/org/bluez/hci\d+$")
+_DEVICE_PATH = re.compile(r"^(/org/bluez/hci\d+)/dev_[0-9A-Fa-f]{2}(_[0-9A-Fa-f]{2}){5}$")
+
+
+def parse_props(text: str, names) -> dict | None:
+    """`busctl --json=short get-property ... A B C`: eine JSON-Zeile je Eigenschaft, in dieser Reihenfolge.
+    None, wenn eine fehlt oder kaputt ist."""
+    vals = []
+    for line in text.splitlines():
+        if line.strip():
+            try:
+                vals.append(_val(json.loads(line)))
+            except ValueError:
+                return None
+    return dict(zip(names, vals)) if len(vals) == len(names) else None
+
+
+def device_entry(path: str, p: dict) -> dict | None:
+    """Ein Geraet fuer die Liste, oder None fuer namenlose Funk-Baken (Uhren, Tracker ...).
+
+    Nicht nur nach MIDI filtern: viele Keyboards (z.B. LPK25 Wireless) zeigen den MIDI-Dienst erst
+    nach dem Verbinden. MIDI-Geraete kommen nur nach oben ("midi"). Ohne Namen ist Alias die
+    Adresse mit "-" statt ":"."""
+    uuids = [str(u).lower() for u in p.get("UUIDs") or []]
+    midi = MIDI_UUID in uuids
+    addr = str(p.get("Address") or "")
+    alias = str(p.get("Alias") or "")
+    named = bool(alias) and alias.replace("-", ":").upper() != addr.upper()
+    if not (midi or named):
+        return None
+    return {"path": path, "address": addr, "name": alias if named else addr, "midi": midi,
+            "paired": bool(p.get("Paired")), "trusted": bool(p.get("Trusted")),
+            "connected": bool(p.get("Connected"))}
+
+
+def sort_devices(devices: list[dict]) -> list[dict]:
+    """Verbundene zuerst, dann bekannte, dann MIDI, dann nach Name."""
+    return sorted(devices, key=lambda d: (not d["connected"], not (d["paired"] or d["trusted"]),
+                                          not d["midi"], d["name"].lower()))
 
 
 def last_line(r) -> str:
@@ -113,15 +124,42 @@ class Bluetooth:
     def _run(self, args, timeout=40):
         return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
+    def _props(self, path, iface, names):
+        r = self._run(["busctl", "--json=short", "get-property", SERVICE, path, iface, *names], timeout=5)
+        return parse_props(r.stdout, names) if r.returncode == 0 else None
+
     def _objects(self):
+        """(Adapter, Geraete). Nicht GetManagedObjects mit --json: busctl scheitert daran, sobald ein
+        Geraet ManufacturerData (a{qv}, Zahl als Schluessel) hat ("Failed to create new json object"),
+        z.B. das LPK25. Darum Pfade per `tree` und je Objekt nur die Eigenschaften, die wir brauchen."""
         if not shutil.which("busctl"):
             return None, []
         try:
-            r = self._run(["busctl", "--json=short", "call", SERVICE, "/",
-                           "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"], timeout=5)
+            r = self._run(["busctl", "--list", "tree", SERVICE], timeout=5)
+            if r.returncode != 0:
+                return None, []
+            paths = sorted(r.stdout.split())
+            adapter = None
+            for path in paths:
+                if _ADAPTER_PATH.match(path):
+                    p = self._props(path, ADAPTER, ADAPTER_PROPS)
+                    if p is not None:
+                        adapter = {"path": path, "powered": bool(p["Powered"]),
+                                   "discovering": bool(p["Discovering"])}
+                        break
+            if adapter is None:
+                return None, []
+            devices = []
+            for path in paths:
+                m = _DEVICE_PATH.match(path)
+                if m and m[1] == adapter["path"]:
+                    p = self._props(path, DEVICE, DEVICE_PROPS)
+                    entry = device_entry(path, p) if p else None
+                    if entry:
+                        devices.append(entry)
         except (OSError, subprocess.SubprocessError):
             return None, []
-        return parse_objects(r.stdout) if r.returncode == 0 else (None, [])
+        return adapter, sort_devices(devices)
 
     def _call(self, path, iface, method, *args, timeout=35):
         return self._run(["busctl", f"--timeout={timeout}s", "call", SERVICE, path, iface, method, *args],
@@ -161,10 +199,12 @@ class Bluetooth:
         def run():
             try:
                 self.last = work()
-            except (OSError, subprocess.SubprocessError, ValueError) as e:
+            except Exception as e:      # busy darf nie haengen bleiben (Knopf waere sonst aus)
+                log.exception("Bluetooth-Aktion fehlgeschlagen")
                 self.last = {"ok": False, "msg": str(e)}
+            finally:
+                self.busy = None
             log.info("Bluetooth: %s", self.last["msg"])
-            self.busy = None
             self.on_change(self.status())
         threading.Thread(target=run, name="bluetooth", daemon=True).start()
         return True
@@ -190,7 +230,7 @@ class Bluetooth:
             _, devices = self._objects()
             if r.returncode != 0 and not devices:
                 return {"ok": False, "msg": last_line(r) or MSG_SCAN}
-            return {"ok": True, "msg": Msg("{n} Bluetooth-MIDI-Gerät(e) gefunden", n=len(devices))}
+            return {"ok": True, "msg": Msg("{n} Bluetooth-Gerät(e) gefunden", n=len(devices))}
         return self._background(MSG_SCAN, work)
 
     def connect(self, address) -> bool:
