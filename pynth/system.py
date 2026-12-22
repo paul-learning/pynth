@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from . import events
-from .i18n import Msg
+from .i18n import Msg, lines
 
 log = logging.getLogger("pynth.system")
 
@@ -30,6 +30,7 @@ MESSAGES = {
     "poweroff": "Pi fährt herunter. Wenn die grüne LED aus ist (ca. 20 s), kannst du den Stecker ziehen.",
     "reboot": "Pi startet neu. Die Seite lädt von selbst neu, sobald Pynth wieder läuft (ca. 1 Minute).",
 }
+CUTOFF_MSG = "Pi fährt herunter. Der Akku schaltet sich danach selbst ab (ca. 30 s, dann sind alle LEDs aus)."
 BUSY_TEXT = {"poweroff": "Ausschalten", "reboot": "Neustart", "update": "Update"}   # "Läuft schon: ..."
 
 
@@ -125,10 +126,13 @@ class Busy:
 
 
 class System:
-    def __init__(self, broadcast, before_shutdown=None, repo: Path | None = None, busy: Busy | None = None):
+    def __init__(self, broadcast, before_shutdown=None, repo: Path | None = None, busy: Busy | None = None,
+                 cuts_power=None):
         """broadcast(event, data): Live-Meldung an alle Browser.
         before_shutdown(): Zustand sichern, Noten aus (vor Ausschalten/Neustart).
-        repo: Git-Checkout (nur fuer den Einrichtungs-Befehl in der UI)."""
+        repo: Git-Checkout (nur fuer den Einrichtungs-Befehl in der UI).
+        cuts_power(): trennt der Akku nach dem Ausschalten selbst den Strom? (battery.py)"""
+        self.cuts_power = cuts_power or (lambda: False)
         self.broadcast = broadcast
         self.before_shutdown = before_shutdown or (lambda: None)
         self.busy = busy or Busy()
@@ -138,8 +142,8 @@ class System:
         return {"setup": all(allowed(c) for c in COMMANDS), "busy": self.busy.label,
                 "setup_cmd": self.setup_cmd, "network": addresses()}
 
-    def power(self, cmd: str) -> dict:
-        """cmd = "poweroff" oder "reboot"."""
+    def power(self, cmd: str, why: Msg | None = None) -> dict:
+        """cmd = "poweroff" oder "reboot". why: Grund, wenn nicht jemand in der Web-UI gedrueckt hat."""
         if cmd not in COMMANDS:
             raise ValueError("unbekannter Befehl")
         if not allowed(cmd):
@@ -152,7 +156,10 @@ class System:
         except Exception:                       # Ausschalten trotzdem, Zustand ist ohnehin max. 5 s alt
             log.exception("Zustand vor dem %s nicht gesichert", cmd)
         time.sleep(0.3)                          # Release der Noten ausklingen lassen
-        log.info("System: %s (aus der Web-UI)", cmd)
+        log.info("System: %s (%s)", cmd, why or "aus der Web-UI")
+        msg = CUTOFF_MSG if cmd == "poweroff" and self.cuts_power() else MESSAGES[cmd]
+        if why:
+            msg = lines(why, Msg(msg))
         try:
             r = _sudo(COMMANDS[cmd])
         except (OSError, subprocess.SubprocessError) as e:
@@ -163,5 +170,5 @@ class System:
             log.warning("System: %s fehlgeschlagen: %s", cmd, err)
             self.busy.release()
             return {"ok": False, "error": err}
-        self.broadcast(events.SYSTEM, {"state": cmd, "msg": MESSAGES[cmd]})
-        return {"ok": True, "msg": MESSAGES[cmd]}
+        self.broadcast(events.SYSTEM, {"state": cmd, "msg": msg})
+        return {"ok": True, "msg": msg}

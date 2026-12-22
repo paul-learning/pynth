@@ -9,6 +9,7 @@ async function init() {
   if (st.looper) setLooper(st.looper);   // nach build: braucht das Schema (max. Takte)
   setMidiOut(st.midiout);                // MIDI-Clock senden (Sync = Master)
   setEnc(st.encoders);                   // Encoder-Einheiten (Seite, Belegung) für die Encoder-Ansicht
+  setBattery(st.battery);                // Akku (PiSugar), null = keiner da
   const es = new EventSource('/api/events');
   es.addEventListener('param', e => { const d = JSON.parse(e.data);
     if (d.source === 'web' && timers[d.id]) return; values[d.id] = d.value; refresh(d.id); });
@@ -31,6 +32,7 @@ async function init() {
   es.addEventListener('recorder', e => setRec(JSON.parse(e.data)));
   es.addEventListener('encoders', e => setEnc(JSON.parse(e.data)));
   es.addEventListener('midiout', e => setMidiOut(JSON.parse(e.data)));
+  es.addEventListener('battery', e => setBattery(JSON.parse(e.data)));
   let lost = false;
   es.onerror = () => { lost = true; $('#status').textContent = tr('Verbindung weg - versuche neu ...'); };
   es.onopen = () => { if (lost) location.reload(); };   // z.B. nach Neustart/Update: alles frisch laden

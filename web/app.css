@@ -10,6 +10,9 @@
            border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
   button { cursor:pointer; } button:hover { border-color:var(--acc); }
   #status { margin-left:auto; color:var(--dim); font-size:12px; text-align:right; }
+  #batt { font-size:12px; color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #batt.low { color:#fff; background:var(--learn); border-radius:6px; padding:2px 8px; font-weight:700; }
+  #batt.empty { animation:blink 1s infinite; }
   main { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:12px; padding:14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
   .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--acc); margin:0 0 10px; }

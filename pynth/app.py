@@ -95,6 +95,7 @@ class App:
     recorder: Recorder | None = None     # Mehrspur-Aufnahme (recorder.py)
     encoders: object = None          # EncoderPoller (encoders.py) oder None (kein I2C / --encoders off)
     displays: object = None          # Displays (oled.py) ueber den Encodern oder None
+    battery: object = None           # BatteryMonitor (battery.py) oder None (kein I2C / --battery off)
     clock_out: object = None         # ClockOut (clockout.py, Pi als MIDI-Clock-Master) oder None (--no-midi)
 
     @property
@@ -180,7 +181,8 @@ def build(args) -> App:
                                  latency=lambda: audio_info.get("latency_ms", 0) / 1000.0)
     app.encoders = build_encoders(args, controller, panic=engine.panic, presets=presets, params=params,
                                   on_view=lambda v: bus.publish(events.ENCODERS, v))
-    app.displays = build_displays(args, app.encoders, params)
+    app.battery = build_battery(args, bus)
+    app.displays = build_displays(args, app.encoders, params, app.battery)
     app.recorder = Recorder(data / "recordings", args.samplerate,
                             publish=lambda info: bus.publish(events.RECORDER, info),
                             inputs=lambda: app.audio.open_inputs() if app.audio else 0)
@@ -205,7 +207,15 @@ def build_encoders(args, controller, panic=None, on_view=None, presets=None, par
                                   page_switch=switches.read if switches else None)
 
 
-def build_displays(args, poller, params):
+def build_battery(args, bus):
+    """Akku-Anzeige und Schutz vor leerem Akku (PiSugar 3, battery.py). None ohne I2C-Bus oder --battery off."""
+    from . import battery
+    if getattr(args, "battery", "auto") == "off" or not battery.available():
+        return None
+    return battery.BatteryMonitor(publish=lambda info: bus.publish(events.BATTERY, info))
+
+
+def build_displays(args, poller, params, battery=None):
     """OLEDs ueber den Encodern (oled.py, #141): Display 1 an Bus 5, Display 2 an Bus 6, soweit
     eingerichtet (--displays). None ohne Encoder (nichts zu zeigen) oder ohne Bus."""
     from . import oled
@@ -218,12 +228,12 @@ def build_displays(args, poller, params):
         return None
     binding = poller.on_event
     return oled.Displays(buses, poller.view, params,
-                         touched=lambda i: getattr(binding, "touched", {}).get(i))
+                         touched=lambda i: getattr(binding, "touched", {}).get(i), battery=battery)
 
 
 def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, pin_file: Path,
               save_state=None, allow_hosts=(), web_dir: Path = ROOT / "web", repo: Path | None = ROOT,
-              audio=None, recorder=None, encoders=None, clock_out=None):
+              audio=None, recorder=None, encoders=None, clock_out=None, battery=None):
     """Web-UI samt WLAN, Bluetooth-MIDI, System und Diagnose (auch fuer tests/test_web.py)."""
     from .btmidi import Bluetooth
     from .diag import Diag
@@ -239,12 +249,13 @@ def build_web(bus, params, engine, presets, midi, controller, audio_info: dict, 
     wifi = Wifi(on_change=lambda st: bus.publish(events.WIFI, st), repo=repo)
     bluetooth = Bluetooth(on_change=lambda st: bus.publish(events.BLUETOOTH, st), repo=repo)
     busy = Busy()                                       # Ausschalten und Update nie gleichzeitig
-    system = System(bus.publish, before_shutdown, repo, busy)
+    system = System(bus.publish, before_shutdown, repo, busy,
+                    cuts_power=battery.cuts_power if battery else None)
     updater = Updater(bus.publish, before_shutdown, repo, pin_file, data=pin_file.parent, busy=busy)
     diag = Diag(engine, subscribers=bus.count)
     return WebApp(params, engine, presets, midi, web_dir, audio_info, controller, wifi, system, updater,
                   diag, allow_hosts=allow_hosts, audio=audio, recorder=recorder, encoders=encoders,
-                  clock_out=clock_out, bluetooth=bluetooth)
+                  clock_out=clock_out, bluetooth=bluetooth, battery=battery)
 
 
 # ------------------------------ Laufen -------------------------------------
@@ -375,7 +386,7 @@ def run(app: App, led, log_startup):
     web = build_web(app.bus, params, app.engine, app.presets, app.midi, app.controller, app.audio_info,
                     app.data / "pin.json", save_state=app.save_all, allow_hosts=args.allow_host,
                     audio=app.audio, recorder=app.recorder, encoders=app.encoders,
-                    clock_out=app.clock_out)
+                    clock_out=app.clock_out, battery=app.battery)
     httpd = serve(web, args.host, args.port)
     log_startup("Web-UI laeuft")
     led.ready()
@@ -395,6 +406,10 @@ def run(app: App, led, log_startup):
         app.encoders.start()
     if app.displays:                                   # eigener Thread, zeichnet nur bei Aenderung
         app.displays.start()
+    if app.battery:                                    # Akku fast leer: herunterfahren wie in der Web-UI
+        from .battery import EMPTY_MSG
+        app.battery.on_empty = lambda: web.system.power("poweroff", EMPTY_MSG)
+        app.battery.start()
     if app.clock_out:
         app.clock_out.start()
     while not stop.wait(5.0):                          # alle 5 s Zustand sichern, falls geaendert
@@ -405,6 +420,8 @@ def run(app: App, led, log_startup):
         if app.audio:                                  # zu viele Underruns: groesserer Puffer
             app.audio.check_underruns(app.engine.stats["underruns"], time.monotonic())
     log.info("Beende ...")
+    if app.battery:
+        app.battery.stop()
     if app.displays:
         app.displays.stop()
     if app.encoders:

@@ -207,7 +207,8 @@ class Updater:
                         "\n".join(commits[:15]) + ("\n..." if len(commits) > 15 else "")))
         changed = set(self._git("diff", "--name-only", old, new).stdout.split())
         notes = []
-        if changed & {"deploy/pynth.service", "deploy/pynth-system.sudoers", "deploy/update_guard.py"}:
+        if changed & {"deploy/pynth.service", "deploy/pynth-system.sudoers", "deploy/update_guard.py",
+                      "deploy/pynth-poweroff.sh"}:
             notes.append(Msg("Dienst-Datei/sudo-Regel geändert: per SSH {cmd} ausführen.", cmd=self.setup_cmd))
         if any(f.startswith("deploy/pynth-wifi") or f == "deploy/install-wifi.sh" for f in changed):
             notes.append(Msg("WLAN-Skript geändert: per SSH {cmd}", cmd=install_cmd(self.repo, "install-wifi.sh")))

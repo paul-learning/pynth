@@ -1,17 +1,17 @@
 #!/bin/bash
 # Einmal als pi ausfuehren (und nach Updates, die deploy/pynth.service oder
-# deploy/pynth-system.sudoers oder deploy/update_guard.py aendern):
+# deploy/pynth-system.sudoers, deploy/update_guard.py oder deploy/pynth-poweroff.sh aendern):
 #   sudo bash /home/pynth/pynth/deploy/install-system.sh
 # Richtet ein: Dienst-Dateien (Autostart, Status-LED, Startbild auf den Displays), Rueckweg nach Updates, sudo-Regel fuer Ausschalten/Neustart
 # aus der Web-UI, PIN fuer das Update aus der Web-UI.
 # Neue PIN:  sudo bash /home/pynth/pynth/deploy/install-system.sh --pin
-# Rueckgaengig (nur die sudo-Regel):  sudo bash /home/pynth/pynth/deploy/install-system.sh --uninstall
+# Rueckgaengig (nur sudo-Regel und Akku-Abschaltung):  sudo bash /home/pynth/pynth/deploy/install-system.sh --uninstall
 set -eu
 [ "$(id -u)" = 0 ] || { echo "Bitte mit sudo starten"; exit 1; }
 DIR=$(cd "$(dirname "$0")" && pwd)
 
 if [ "${1:-}" = --uninstall ]; then
-    rm -f /etc/sudoers.d/pynth-system
+    rm -f /etc/sudoers.d/pynth-system /usr/lib/systemd/system-shutdown/pynth-poweroff
     echo "sudo-Regel entfernt. Ausschalten/Update aus der Web-UI gehen nicht mehr."
     exit 0
 fi
@@ -26,6 +26,11 @@ install -o root -g root -m 0644 "$DIR/pynth-splash.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable pynth.service >/dev/null 2>&1
 systemctl enable pynth-splash.service >/dev/null 2>&1     # Startbild auf den Displays (pynth/splash.py)
+
+echo "== Akku (PiSugar 3) nach dem Herunterfahren abschalten"
+install -d -m 0755 /usr/lib/systemd/system-shutdown
+install -o root -g root -m 0755 "$DIR/pynth-poweroff.sh" /usr/lib/systemd/system-shutdown/pynth-poweroff
+command -v i2cset >/dev/null || echo "i2c-tools fehlt (nur mit PiSugar noetig): sudo apt install i2c-tools"
 
 PYNTH_HOME=/home/pynth
 setpin() {
