@@ -596,6 +596,18 @@ EN = {
     "Verbinden mit {name} fehlgeschlagen: {err}": "Connecting to {name} failed: {err}",
     "{name} (Bluetooth)": "{name} (Bluetooth)",
     "Bluetooth ist gerade beschaeftigt": "Bluetooth is busy right now",
+    # Akku (battery.py, oled.py, web/js/system.js)
+    "Der Akku ist fast leer.": "The battery is almost empty.",
+    "Pi fährt herunter. Der Akku schaltet sich danach selbst ab (ca. 30 s, dann sind alle LEDs aus).":
+        "The Pi is shutting down. The battery then switches itself off (about 30 s, then all LEDs are off).",
+    "Akku leer": "Battery empty",
+    "Akku schwach": "Battery low",
+    "Netzteil anstecken": "Plug in charger",
+    "lädt": "charging",
+    "am Netzteil": "plugged in",
+    "Akku: {percent} %": "Battery: {percent} %",
+    "Akku fast leer: Netzteil anstecken, sonst fährt der Pi gleich herunter.":
+        "Battery almost empty: plug in the charger, otherwise the Pi shuts down shortly.",
 }
 
 

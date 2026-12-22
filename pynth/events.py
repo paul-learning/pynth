@@ -30,9 +30,11 @@ RECORDER = "recorder"      # Aufnahme: an/aus, Laufzeit (live), Liste und freier
 ENCODERS = "encoders"      # Encoder-Einheiten: Seite (gruen/rot), Belegung, gehaltener Knopf fuer die Encoder-Ansicht
 MIDIOUT = "midiout"        # MIDI-Clock senden: Ausgaenge und Auswahl (clockout.py)
 BLUETOOTH = "bluetooth"    # Bluetooth-MIDI: Funk an?, Geraete, laufende Aktion (btmidi.py)
+BATTERY = "battery"        # Akku: Ladestand, laedt?, Warnung; None = kein PiSugar (battery.py)
 
 NAMES = frozenset({PARAM, VALUES, SCHEMA, PRESETS, MIDI, MIDILAST, MIDIRAW, CONTROLLER,
-                   LOOPER, STATUS, WIFI, SYSTEM, UPDATE, RECORDER, ENCODERS, MIDIOUT, BLUETOOTH})
+                   LOOPER, STATUS, WIFI, SYSTEM, UPDATE, RECORDER, ENCODERS, MIDIOUT, BLUETOOTH,
+                   BATTERY})
 
 QUEUE_SIZE = 500
 

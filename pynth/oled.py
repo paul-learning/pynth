@@ -412,7 +412,25 @@ def scene(unit: dict | None, encoder: int, params, touched=None, now: float = 0.
     return ("knobs", title, tag, tuple(cols))
 
 
-def render(sc: tuple) -> Frame:
+BATTERY_W = 17                   # Akku-Symbol rechts in der Kopfzeile
+
+
+def battery_text(info: dict | None) -> str | None:
+    """Ladestand im Akku-Symbol, "+" = laedt. None = kein Akku."""
+    if not info:
+        return None
+    return f"{info['percent']}{'+' if info['charging'] else ''}"
+
+
+def draw_battery(f: Frame, text: str):
+    """Akku-Symbol mit Prozentzahl, dunkel auf der hellen Kopfzeile."""
+    x = W - BATTERY_W
+    f.fill(x, 1, BATTERY_W - 2, 9, on=False)
+    f.fill(W - 2, 4, 1, 3, on=False)                          # Pluspol
+    f.center(3, text, small=True, x0=x, w=BATTERY_W - 2)
+
+
+def render(sc: tuple, battery: str | None = None) -> Frame:
     """scene() -> Bild."""
     kind = sc[0]
     if kind == "splash":                                      # Startbild (splash.py)
@@ -426,7 +444,11 @@ def render(sc: tuple) -> Frame:
     _, title, tag = sc[:3]
     f.fill(0, 0, W, 11)                                       # Kopfzeile invertiert
     f.text(2, 2, title, on=False)
-    f.text(W - 2 - text_width(tag), 2, tag, on=False)
+    right = W - 2
+    if battery is not None:
+        draw_battery(f, battery)
+        right = W - BATTERY_W - 3
+    f.text(right - text_width(tag), 2, tag, on=False)
     if kind == "knobs":
         for i, (label, span, on) in enumerate(sc[3]):
             x = i * 16
@@ -492,6 +514,7 @@ class Screen:
         self.dev = None
         self.pages: list | None = None                     # zuletzt geschriebene Seiten; None = alles neu
         self.scene = None
+        self.battery: str | None = None                    # Text im Akku-Symbol
         self.changed_at = 0.0
         self.drawn_at = float("-inf")
         self.asleep = False
@@ -502,8 +525,10 @@ class Screen:
     def name(self) -> str:
         return f"Display {self.index + 1} (Bus {self.bus}, 0x{ADDRESS:02x})"
 
-    def show(self, sc: tuple, now: float):
-        """Neues Bild nur bei Aenderung; nach SLEEP_AFTER ohne Aenderung aus. Fehler: spaeter neu."""
+    def show(self, sc: tuple, now: float, battery: str | None = None):
+        """Neues Bild nur bei Aenderung; nach SLEEP_AFTER ohne Aenderung aus. Fehler: spaeter neu.
+        battery: Text im Akku-Symbol. Er zaehlt nicht als Aenderung: ein ladender Akku weckt das
+        Display nicht und haelt es nicht wach."""
         if now < self.retry_at:
             return
         try:
@@ -511,13 +536,15 @@ class Screen:
                 self.dev = self._factory(self.bus)
                 self.dev.init()
                 self.pages, self.asleep = None, False
-            if sc != self.scene and self.pages is not None and now - self.drawn_at < MIN_REDRAW:
+            changed = sc != self.scene or self.pages is None
+            dirty = changed or (battery != self.battery and not self.asleep)
+            if dirty and self.pages is not None and now - self.drawn_at < MIN_REDRAW:
                 pass                                        # gleich wieder: beim naechsten Blick
-            elif sc != self.scene or self.pages is None:
+            elif dirty:
                 if self.asleep:
                     self.dev.command(DISPLAY_ON)
                     self.asleep = False
-                frame = render(sc)
+                frame = render(sc, battery)
                 for p in range(PAGES):
                     data = frame.page(p)
                     if self.pages is None:
@@ -530,7 +557,9 @@ class Screen:
                         self.pages[p] = data
                 if self.pages is None:
                     self.pages = [frame.page(p) for p in range(PAGES)]
-                self.scene, self.changed_at, self.drawn_at = sc, now, now
+                self.scene, self.battery, self.drawn_at = sc, battery, now
+                if changed:
+                    self.changed_at = now
             elif not self.asleep and now - self.changed_at > SLEEP_AFTER:
                 self.dev.command(DISPLAY_OFF)
                 self.asleep = True
@@ -573,11 +602,13 @@ class Displays:
     view() -> EncoderPoller.view() (wird dort als Ganzes ersetzt, also ohne Lock lesbar),
     touched(i) -> (Regler-ID, Zeit) des zuletzt gedrehten Reglers von Einheit i (EncoderBinding)."""
 
-    def __init__(self, buses, view, params, touched=None, factory=SH1106, clock=time.monotonic):
+    def __init__(self, buses, view, params, touched=None, factory=SH1106, clock=time.monotonic,
+                 battery=None):
         self.screens = [Screen(i, b, factory) for i, b in enumerate(buses)]
         self.view, self.params = view, params
         self.touched = touched or (lambda i: None)
         self.clock = clock
+        self.battery = battery                              # BatteryMonitor (battery.py) oder None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -587,6 +618,8 @@ class Displays:
     def tick(self):
         now = self.clock()
         units = (self.view() or {}).get("units") or []
+        info = self.battery.info() if self.battery else None
+        alarm = self._battery_alarm(info)
         for s in self.screens:
             unit = units[s.index] if s.index < len(units) else None
             try:
@@ -594,7 +627,16 @@ class Displays:
             except Exception:                   # noqa: BLE001 - Anzeige darf den Thread nicht stoppen
                 log.exception("Display %d: Bild", s.index + 1)
                 continue
-            s.show(sc, now)
+            last = s is self.screens[-1]                    # Akku nur auf dem rechten Display
+            s.show(alarm if alarm and last else sc, now, battery_text(info) if last else None)
+
+    def _battery_alarm(self, info: dict | None) -> tuple | None:
+        """Grosse Meldung statt der Regler: Akku leer (bleibt stehen) oder gerade schwach geworden."""
+        if info and info["empty"]:
+            return ("msg", f"{tr('Akku leer')} {info['percent']} %", tr("Netzteil anstecken"))
+        if info and info["low"] and self.battery.warning():
+            return ("msg", f"{tr('Akku schwach')} {info['percent']} %", tr("Netzteil anstecken"))
+        return None
 
     def _run(self):
         try:                                                # nur dieser Thread (Linux: Thread-ID)

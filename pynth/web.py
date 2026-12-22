@@ -139,7 +139,7 @@ class App:
 
     def __init__(self, params, engine, presets, midi, web_dir: Path, audio_info: dict, controller,
                  wifi, system, updater, diag, allow_hosts=(), audio=None, recorder=None,
-                 encoders=None, clock_out=None, bluetooth=None):
+                 encoders=None, clock_out=None, bluetooth=None, battery=None):
         self.params, self.engine, self.presets, self.midi = params, engine, presets, midi
         self.allowed_hosts = default_hosts() | {h.lower() for h in allow_hosts}
         self.controller = controller
@@ -151,6 +151,7 @@ class App:
         self.encoders = encoders               # EncoderPoller (encoders.py) oder None
         self.clock_out = clock_out             # ClockOut (clockout.py) oder None (--no-midi)
         self.bluetooth = bluetooth             # Bluetooth (btmidi.py) oder None
+        self.battery = battery                 # BatteryMonitor (battery.py) oder None
 
     def state(self) -> dict:
         return {
@@ -164,6 +165,7 @@ class App:
             "status": self.status(),
             "looper": self.engine.looper.info(),
             "encoders": self.encoders.view() if self.encoders else None,
+            "battery": self.battery.info() if self.battery else None,
             "midiout": self.clock_out.info() if self.clock_out else None,
         }
 

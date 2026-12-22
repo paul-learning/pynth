@@ -5,6 +5,17 @@
 function showSystem(d) {
   const o = $('#sysoverlay'); o.hidden = false; o.textContent = tr(d.msg);
 }
+// Akku (battery.py): Ladestand in der Kopfzeile (auch Live-Ansicht) und in der System-Karte
+function setBattery(b) {
+  const el = $('#batt'); el.hidden = !b;
+  if (!b) { $('#sysbatt').textContent = ''; return; }
+  const state = b.charging ? tr('lädt') : b.plugged ? tr('am Netzteil') : '';
+  const text = [tr('Akku: {percent} %', {percent: b.percent}), `${b.volts.toFixed(2)} V`, state].filter(x => x).join(', ');
+  el.textContent = `${b.plugged ? '⚡' : '🔋'} ${b.percent} %`;
+  el.className = (b.low ? 'low' : '') + (b.empty ? ' empty' : '');
+  el.title = b.empty ? tr('Akku fast leer: Netzteil anstecken, sonst fährt der Pi gleich herunter.') : text;
+  $('#sysbatt').textContent = text;
+}
 function setSys(st) {
   const v = st.version || {};
   $('#sysver').textContent = !v.rev ? '' : tr('Läuft: Stand {rev} vom {date}', {rev: v.rev,

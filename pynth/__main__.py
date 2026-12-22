@@ -114,6 +114,9 @@ def parse_args():
     ap.add_argument("--displays", type=parse_buses, default=None, metavar="BUS",
                     help="OLEDs (SH1106, 0x3C) ueber Encoder 1, 2 als I2C-Busse, z.B. 5,6 (Standard: 5 und 6, "
                          "wenn eingerichtet; 'off' = aus). Ohne Display laeuft pynth normal")
+    ap.add_argument("--battery", choices=("auto", "off"), default="auto",
+                    help="Akku PiSugar 3 an I2C-Bus 1: Ladestand anzeigen, bei leerem Akku herunterfahren "
+                         "(Standard: auto, 'off' = aus)")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args()
 

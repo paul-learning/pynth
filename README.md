@@ -533,6 +533,27 @@ Display 1 gehört zu Encoder 1, Display 2 zu Encoder 2.
   `os.write`, im eigenen Thread, nur die geänderten Zeilen. Fehlt ein Display, läuft pynth normal
   weiter und versucht es später wieder (2 s bis 30 s).
 
+### Akku (PiSugar 3 / 3 Plus)
+
+Steckt ein PiSugar 3 unter dem Pi, zeigt pynth seinen Ladestand (`pynth/battery.py`). Er hängt über
+Federkontakte an I2C-Bus 1 (Adresse `0x57`, der DAC-HAT daneben stört nicht). Die PiSugar-Software ist nicht
+nötig: pynth liest die Register selbst, alle 5 s, im eigenen Thread.
+
+* **Web-UI**: oben in der Kopfzeile, auch in der Live-Ansicht (`🔋 82 %`, `⚡` = Netzteil steckt); unter
+  **System** dazu die Spannung. Ab 15 % ohne Netzteil rot.
+* **Display**: Akku-Symbol mit Prozentzahl oben rechts auf dem rechten Display, `+` = lädt. Bei 15 % kurz eine
+  große Meldung.
+* **Fast leer** (30 s lang höchstens 5 % und unter 3,6 V, kein Netzteil): pynth sichert den Sound und fährt den
+  Pi herunter wie „⏻ Ausschalten“. Netzteil einstecken bricht das ab. Braucht die sudo-Regel aus
+  `install-system.sh`.
+* **Strom aus nach dem Herunterfahren**: Ohne das liefert der PiSugar weiter 5 V, der Akku leert sich.
+  `deploy/pynth-poweroff.sh` (von `install-system.sh` nach `/usr/lib/systemd/system-shutdown/` kopiert,
+  braucht `i2c-tools`) läuft ganz am Ende des Herunterfahrens, wenn die Dateisysteme schon ausgehängt oder nur noch
+  lesbar sind, und lässt den PiSugar 10 s später abschalten. Gilt für jedes Ausschalten, auch
+  `sudo poweroff`, nicht für einen Neustart. Wieder an: PWR kurz, dann lang drücken.
+* Prüfen: `i2cdetect -y 1` zeigt `57`. Aus: `--battery off`. Andere PiSugar-Modelle (2, S) haben andere
+  Register und werden nicht erkannt.
+
 ## WLAN: Hotspot und WLAN-Wechsel
 
 Damit die Web-UI auch ohne Router/Internet erreichbar ist:
@@ -596,7 +617,7 @@ Update `deploy/pynth-wifi`, das Installationsskript einfach erneut ausführen.
 In der Detail-Ansicht unter **System** stehen der laufende Stand (Commit, Datum, PR) und die
 IP-Adressen des Pi. „⏻ Ausschalten“ sichert den aktuellen Sound, schaltet alle
 Noten aus und fährt den Pi sauber herunter (statt Stecker ziehen, schont die SD-Karte). Wenn die
-grüne LED aus ist (ca. 20 s), Stecker ziehen. „Pi neu starten“ geht genauso, die Seite lädt danach
+grüne LED aus ist (ca. 20 s), Stecker ziehen (mit PiSugar-Akku geht der Strom von selbst aus, siehe „Akku“). „Pi neu starten“ geht genauso, die Seite lädt danach
 von selbst neu.
 
 Einmal am Pi einrichten (als `pi`, auch nach Updates, die `deploy/pynth.service` ändern):
@@ -783,12 +804,14 @@ pynth/web.py      HTTP-API + SSE, liefert web/ aus
 pynth/i18n.py     englische Texte der Web-UI (als /js/texts.js)
 pynth/storage.py  stromausfallsicheres Speichern (Temp-Datei, .bak, backups/)
 pynth/diag.py     Diagnose (Python-Verzögerung, Drosselung, Verbindungen)
+pynth/battery.py  Akku (PiSugar 3): Ladestand, Warnung, Herunterfahren bei leerem Akku
 pynth/leds.py     Status-LED (startet / spielbereit / Fehler)
 pynth/system.py   Ausschalten / Neustart, IP-Adressen (sudo-Regel: deploy/install-system.sh)
 pynth/update.py   Update aus der Web-UI: PIN, git pull, Probelauf, Rückweg, laufender Stand
 pynth/wifi.py     WLAN-Status, Scan, Verbinden (für die Web-UI)
 deploy/pynth-wifi Fallback-Hotspot + WLAN-Wechsel (root), install-wifi.sh richtet alles ein
 deploy/update_guard.py Rückweg nach kaputtem Update (läuft vor jedem Start)
+deploy/pynth-poweroff.sh PiSugar-Akku nach dem Herunterfahren abschalten (systemd-Shutdown-Hook, root)
 deploy/install-fastboot.sh Pi schneller hochfahren (cloud-init und unnötige Dienste aus, --undo)
 deploy/install-netmidi.sh Netzwerk-MIDI: rtpmidid installieren, deploy/rtpmidid.ini als Einstellung
                   (rtpmidid_asset.py wählt das passende Paket)

@@ -84,7 +84,7 @@ def test_js_texts_translated():
 def test_server_texts_translated():
     texts = [p.label for p in PARAMS] + [x for p in PARAMS for x in p.labels] + [p.unit for p in PARAMS]
     texts += list(GROUP_LABELS.values()) + list(controller.TRANSPORT_LABELS)
-    texts += [x for pair in looper.STATE_TEXT.values() for x in pair] + list(system.MESSAGES.values()) + list(wifi.MESSAGES)
+    texts += [x for pair in looper.STATE_TEXT.values() for x in pair] + list(system.MESSAGES.values()) + [system.CUTOFF_MSG] + list(wifi.MESSAGES)
     texts += list(btmidi.MESSAGES)
     missing = [t for t in texts if not _known(t)]
     assert not missing, missing
