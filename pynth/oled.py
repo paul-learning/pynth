@@ -182,7 +182,7 @@ def _parse_font(text: str) -> dict:
 
 
 FONT5, FONT3 = _parse_font(_FONT5), _parse_font(_FONT3)
-_UMLAUTE = str.maketrans({"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS", "·": "-", "→": ">", "−": "-"})
+_UMLAUTE = str.maketrans({"Ä": "AE", "Ö": "OE", "Ü": "UE", "ß": "SS", "·": "-", "→": ">", "←": "<", "−": "-"})
 
 
 def norm(text: str) -> str:
@@ -341,7 +341,8 @@ LONG = {
     "arp.octaves": "Arp Oktaven", "fx.delay": "Delay Mix", "env.release": "Release",
 }
 BAR_TOP, BAR_H = 13, 38          # Spaltenbalken: y 13..50, Kuerzel darunter
-PRESET = "@preset"               # wie encoders.PRESET (hier ohne Import, damit oled.py allein testbar ist)
+PRESET, SAVED = "@preset", "@saved"   # wie in encoders.py (hier ohne Import, damit oled.py allein testbar ist)
+NAME_COLS = 10                   # so viele Zeichen passen doppelt gross nebeneinander
 
 
 def fmt(p, v) -> str:
@@ -388,11 +389,16 @@ def scene(unit: dict | None, encoder: int, params, touched=None, now: float = 0.
     held = unit.get("held")
     alt = held is not None and held < len(knobs) and bool(knobs[held].get("alt"))
     tag = tr("Halten" if alt else PAGE_TAGS.get(page, ""))
+    naming = unit.get("naming")
+    if naming:                                      # Preset-Name eingeben: bleibt stehen, bis er fertig ist
+        return ("name", title, tag, tr("Preset-Name"), naming["text"], naming["cursor"], tr(naming["hint"]))
     if touched and now - touched[1] < TOUCH_SHOW:
         pid = touched[0]
-        if pid == PRESET:
-            name = unit.get("preset") or ""
-            return ("big", title, tag, "Preset", name, None, tr("Drücken: laden"))
+        if pid in (PRESET, SAVED):
+            name, hint = unit.get("preset") or "", "Drücken: laden" if pid == PRESET else "Gespeichert"
+            if unit.get("preset_new"):
+                name, hint = tr(name), "Drücken: Name"
+            return ("big", title, tag, "Preset", name, None, tr(hint))
         p = params.params.get(pid)
         if p is not None:
             v = params.values[pid]
@@ -469,7 +475,24 @@ def render(sc: tuple, battery: str | None = None) -> Frame:
             f.fill(2 + bar[0], 52, max(1, bar[1] - bar[0]), 6)
         elif hint:
             f.center(53, hint)
+    elif kind == "name":
+        _, _, _, label, text, cursor, hint = sc
+        f.center(14, label)
+        draw_name(f, text, cursor)
+        f.center(53, hint)
     return f
+
+
+def draw_name(f: Frame, text: str, cursor: int | None):
+    """Name doppelt gross, Strich unter der Schreibstelle (None: unter dem ganzen Vorschlag).
+    Laengere Namen wandern nach links, damit die Schreibstelle sichtbar bleibt."""
+    end = len(text) if cursor is None else cursor + 1
+    start = max(0, end - NAME_COLS) if cursor is not None else 0
+    shown = text[start:start + NAME_COLS]
+    x = (W - NAME_COLS * 12) // 2
+    f.text(x, 27, shown, scale=2)
+    a, b = (0, len(shown)) if cursor is None else (cursor - start, cursor - start + 1)
+    f.fill(x + a * 12, 44, (b - a) * 12 - 2, 2)
 
 
 # ----------------------------- SH1106 -----------------------------

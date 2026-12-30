@@ -32,6 +32,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import nameentry
+
 log = logging.getLogger("pynth.encoders")
 
 N_ENC = 8
@@ -213,6 +215,7 @@ class EncoderPoller:
         self.units = [Unit(a, i, b) for i, (b, a) in enumerate(units)]
         self.on_event = on_event
         self.leds = getattr(on_event, "leds", None)    # leds(unit) -> [(r, g, b)] * N_LEDS
+        self.on_tick = getattr(on_event, "tick", None)  # tick(unit) nach jeder Abfrage: langes Druecken
         self.on_view = on_view                         # on_view(view()): Web-UI (Encoder-Ansicht)
         self.page_switch = page_switch
         self._view: dict | None = None
@@ -277,6 +280,11 @@ class EncoderPoller:
                 self.on_event(u, ev)
             except Exception:                       # noqa: BLE001 - ein Fehler darf das Abfragen nicht stoppen
                 log.exception("Encoder-Ereignis %s", ev)
+        if self.on_tick:
+            try:
+                self.on_tick(u)
+            except Exception:                       # noqa: BLE001 - wie oben
+                log.exception("Encoder: langes Druecken")
 
     def _write_leds(self, u: Unit):
         """Nur geaenderte LEDs schreiben, je ein kurzer Zugriff (4 Byte)."""
@@ -375,7 +383,12 @@ def accel(detents: float) -> float:
 # Looper "stop"/"play"/"record", "panic", "voice_mode", "arp", "click", "preset_load" oder None.
 # Knoepfe mit "gedrueckt drehen" loesen druecken erst beim Loslassen aus (ohne Drehen dazwischen),
 # alle anderen sofort beim Druecken.
+# Hinter dem letzten Preset kommt "+ Speichern": druecken oeffnet die Namenseingabe (nameentry.py).
 BARS, PRESET = "@bars", "@preset"
+SAVED = "@saved"                                  # nur in touched: Preset gerade gespeichert (Displays)
+NEW = object()                                    # beim Blaettern gewaehlt: "+ Speichern" statt eines Namens
+NEW_TEXT = "+ Speichern"
+LONG_PRESS = 0.7                                  # s: so lange gedrueckt = lang (Namenseingabe: speichern)
 DEFAULT, TOGGLE = "default", "toggle"
 PAGES = ("red", "green")                          # Schalter 0 / 1
 LAYOUT = {
@@ -442,18 +455,22 @@ class EncoderBinding:
     """Ereignisse der Einheiten -> Regler, Looper, Presets nach LAYOUT. Einheit i nimmt die Belegung
     von Encoder i+1 (nur eine Einheit: die von Encoder 1)."""
 
-    def __init__(self, controller, panic=None, presets=None, load_preset=None, clock=time.monotonic):
+    def __init__(self, controller, panic=None, presets=None, load_preset=None, clock=time.monotonic,
+                 save_preset=None):
         self.c = controller
         self.clock = clock
         self.panic = panic or (lambda: None)          # alle Noten aus (engine.panic)
         self.presets = presets or (lambda: [])        # () -> Preset-Namen
         self.load_preset = load_preset or (lambda name: None)
+        self.save_preset = save_preset                # (name): aktuellen Klang sichern; None = geht nicht
         self._page: dict = {}                         # Einheit -> "green"/"red"
         self._held: dict = {}                         # Einheit -> gehaltener Knopf (oder None)
         self._turned: set = set()                     # (Einheit, Knopf): beim Halten gedreht
         self._bars_rest: dict = {}                    # Einheit -> angefangene Raste (Takte)
         self._last_on: dict = {}                      # Regler -> letzter Wert vor "aus" (TOGGLE)
-        self._preset: str | None = None               # beim Blaettern gewaehltes Preset
+        self._preset = None                           # beim Blaettern gewaehlt: Name oder NEW
+        self._naming: tuple | None = None             # (Einheit, NameEntry): Namenseingabe offen
+        self._name_press: float | None = None         # Preset-Knopf in der Eingabe gedrueckt seit
         self.touched: dict = {}                       # Einheit -> (zuletzt gedreht, Zeit): Displays (oled.py)
 
     def page(self, unit: Unit) -> str:
@@ -465,10 +482,19 @@ class EncoderBinding:
     def __call__(self, unit: Unit, ev: tuple):
         kind = ev[0]
         if kind == "switch":
-            self._page[unit.index] = PAGES[1] if ev[1] else PAGES[0]
+            page = PAGES[1] if ev[1] else PAGES[0]
+            if self._entry(unit):                     # kommt auch nach einem Lesefehler: dann offen lassen
+                self._name_press = None
+                if page != self.page(unit):           # andere Seite: Eingabe abbrechen
+                    self._naming = None
+            self._page[unit.index] = page
             self._held[unit.index] = None
             return
         knobs = self.layout(unit)
+        entry = self._entry(unit)
+        if entry and knobs[ev[1]][0] == PRESET:
+            self._name_event(unit, entry, ev)
+            return
         if kind == "turn":
             _, k, counts, held = ev
             turn, _, alt = knobs[k]
@@ -481,7 +507,11 @@ class EncoderBinding:
             self._held[unit.index] = k
             self._turned.discard((unit.index, k))
             if not knobs[k][2]:                         # ohne "gedrueckt drehen": sofort
-                self._press(knobs[k])
+                if knobs[k][1] == "preset_load" and self._preset is NEW:
+                    self._naming = (unit.index, nameentry.NameEntry(nameentry.suggest(self.presets())))
+                    self._name_press = None
+                else:
+                    self._press(knobs[k])
         elif kind == "release":
             k = ev[1]
             if self._held.get(unit.index) == k:
@@ -491,6 +521,52 @@ class EncoderBinding:
             self._turned.discard((unit.index, k))
             if knobs[k][2] == BARS:
                 self._bars_rest[unit.index] = 0.0
+
+    # ----------------------------- Preset speichern -----------------------------
+    def _entry(self, unit: Unit) -> nameentry.NameEntry | None:
+        return self._naming[1] if self._naming and self._naming[0] == unit.index else None
+
+    def _name_event(self, unit: Unit, entry: nameentry.NameEntry, ev: tuple):
+        """Preset-Knopf bei offener Namenseingabe. Kurz zaehlt beim Loslassen, lang schon beim Halten (tick)."""
+        kind = ev[0]
+        if kind == "turn":
+            if not ev[3]:                               # Wackeln beim Druecken aendert kein Zeichen
+                entry.turn(ev[2] / COUNTS_PER_DETENT)
+        elif kind == "press":
+            self._held[unit.index] = ev[1]
+            self._name_press = self.clock()
+        elif kind == "release":
+            self._held[unit.index] = None
+            since, self._name_press = self._name_press, None
+            if since is None:                           # der Druck, der die Eingabe geoeffnet hat
+                return
+            if self.clock() - since >= LONG_PRESS:
+                self._save(unit, entry)
+            elif not entry.press():                     # abgebrochen: wieder das aktuelle Preset
+                self._naming = self._preset = None
+                self.touched[unit.index] = (PRESET, self.clock())
+
+    def tick(self, unit: Unit):
+        """Nach jeder Abfrage: lang genug gedrueckt? Dann gleich speichern, nicht erst beim Loslassen."""
+        entry = self._entry(unit)
+        if entry and self._name_press is not None and self.clock() - self._name_press >= LONG_PRESS:
+            self._name_press = None
+            self._save(unit, entry)
+
+    def _save(self, unit: Unit, entry: nameentry.NameEntry):
+        name = entry.name()
+        exists = nameentry.find(self.presets(), name)
+        if exists and entry.confirm != exists:          # erst nachfragen, nochmal lang = ueberschreiben
+            entry.confirm, entry.failed = exists, False
+            return
+        try:
+            self.save_preset(exists or name)
+        except OSError:
+            log.exception("Preset speichern")
+            entry.failed = True
+            return
+        self._naming = self._preset = None
+        self.touched[unit.index] = (SAVED, self.clock())
 
     # ----------------------------- Drehen -----------------------------
     def _turn(self, unit: Unit, what, detents: float):
@@ -508,7 +584,7 @@ class EncoderBinding:
             self.c.nudge_param(what, detents, accel=accel(detents))
 
     def _browse(self, detents: float):
-        names = list(self.presets())
+        names = list(self.presets()) + ([NEW] if self.save_preset else [])
         if not names:
             return
         cur = self._preset if self._preset in names else self.c.params.preset_name
@@ -576,7 +652,9 @@ class EncoderBinding:
             on = v["looper.click"] == "on"
             return ("Click an" if on else "Click aus"), on
         if action == "preset_load":
-            return "Laden", False
+            if self._naming:
+                return self._naming[1].hint(), True
+            return ("Name eingeben" if self._preset is NEW else "Laden"), False
         return None, False
 
     def view(self, unit: Unit) -> dict:
@@ -589,7 +667,11 @@ class EncoderBinding:
         out = {"page": self.page(unit), "encoder": min(unit.index, 1) + 1,
                "held": self._held.get(unit.index), "knobs": knobs}
         if any(k[0] == PRESET for k in self.layout(unit)):
-            out["preset"] = self._preset or self.c.params.preset_name
+            new = self._preset is NEW
+            out["preset"] = NEW_TEXT if new else self._preset or self.c.params.preset_name
+            out["preset_new"] = new                     # Text statt Name: Anzeige uebersetzt
+            entry = self._entry(unit)
+            out["naming"] = {**entry.view(), "hint": entry.hint()} if entry else None
         return out
 
     def leds(self, unit: Unit) -> list:

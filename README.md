@@ -430,6 +430,17 @@ von Encoder 1.
 | drehen | Arp aus/an/Hold | Arp Muster | Arp Teilung | Arp Oktaven | Analog | Noise Farbe | Sync | Preset blättern |
 | drücken | Arp an/aus | Standard | Standard | Standard | Standard | Standard | – | Preset laden |
 
+**Preset speichern (Encoder 2, rot, Knopf 8)**: Hinter dem letzten Preset kommt „+ Save“. Drücken öffnet
+die Namenseingabe mit einem freien Vorschlag („my sound 1“, „my sound 2“, …).
+
+* **Lang drücken** (0,7 s): speichern. Gibt es den Namen schon, fragt das Display nach; nochmal lang
+  drücken überschreibt, drehen oder kurz drücken geht zurück zur Eingabe.
+* **Drehen**: Zeichen wählen (Leerzeichen, a–z, 0–9, -). Das erste Drehen überschreibt den Vorschlag.
+* **Kurz drücken**: nächste Stelle. Ohne vorher zu drehen: hinten an den Vorschlag anhängen.
+* **Löschen**: „←“ liegt eine Raste links vom Leerzeichen, drücken löscht das letzte Zeichen.
+* **Abbrechen**: „←“ bei leerem Namen drücken (direkt nach dem Öffnen: eine Raste nach links, drücken)
+  oder die Seite umschalten.
+
 * **Kippschalter statt Schiebeschalter**: Der Schalter auf der Einheit ist winzig und unter einer
   Platte kaum zu erreichen. Darum wählt je Einheit ein Kippschalter am GPIO die Seite: **Encoder 1:
   GPIO 4 (Pin 7) gegen GND (Pin 9)**, **Encoder 2: GPIO 17 (Pin 11) gegen GND (Pin 14)**. Schalter zu =
@@ -494,6 +505,7 @@ Display 1 gehört zu Encoder 1, Display 2 zu Encoder 2.
 * **Knopf gedrückt halten**: die „gedrückt drehen“-Belegung, oben steht „Hold“.
 * **Gerade gedreht**: 1,5 s lang der Regler groß mit Namen, Wert (z.B. „2.5K HZ“) und Balken; am
   Preset-Knopf das gewählte Preset („Press: load“).
+* **Preset-Name eingeben**: der Name groß mit Strich unter der Schreibstelle, unten was der Knopf gerade tut.
 * Ohne Einheit: „Encoder 2 not connected“. Texte auf Englisch (Standardsprache der UI, Übersetzung aus `pynth/i18n.py`). Nach 10 min ohne Änderung geht das Display aus (OLEDs
   brennen ein), die nächste Änderung weckt es. Beim Beenden geht es aus.
 * **Startbild beim Booten**: Solange der Pi und pynth hochfahren, zeigt Display 1 „pynth“ (von links
@@ -792,6 +804,7 @@ pynth/midimap.py  Direkt-Belegung CC -> Regler (midi_map.json) und deren Learn (
 pynth/controller.py Knob-Bänke, Pads, Soft-Takeover, Mod-Rad, Looper-Tasten, Controller-Learn
 pynth/ctrlconfig.py controller.json: Aufbau, Standardwerte, Laden
 pynth/encoders.py Drehgeber-Einheiten (M5Stack 8-Encoder), je Einheit ein I2C-Bus: Abfrage-Thread, Belegung LAYOUT
+pynth/nameentry.py Preset-Namen mit einem Drehknopf eingeben (Zeichen wählen, Vorschlag, Nachfrage)
 pynth/buttons.py  Tasten: neuer Druck oder Loslassen? (momentary/toggle)
 pynth/arp.py      Arpeggiator (Muster im Looper-Tempo)
 pynth/looper.py   MIDI-Looper (Takte, Vorzähler, Overdub, Quantisierung, Click-Raster)
