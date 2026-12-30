@@ -200,7 +200,8 @@ def build_encoders(args, controller, panic=None, on_view=None, presets=None, par
     binding = encoders.EncoderBinding(
         controller, panic=panic,
         presets=presets.list if presets else None,
-        load_preset=(lambda name: params.load_flat(presets.load(name), name)) if presets and params else None)
+        load_preset=(lambda name: params.load_flat(presets.load(name), name)) if presets and params else None,
+        save_preset=(lambda name: presets.save_current(params, name, overwrite=True)) if presets and params else None)
     from . import gpio
     switches = gpio.page_switches(getattr(args, "page_switches", None))
     return encoders.EncoderPoller(units, binding, on_view=on_view,

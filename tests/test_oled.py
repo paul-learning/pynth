@@ -246,3 +246,21 @@ def test_nur_geaenderte_spalten_und_hoechstens_10_bilder():
     assert devs[0].sent == 0
     s.show(oled.scene(unit_view(ps), 1, ps), 0.1)
     assert 0 < devs[0].sent <= 16 * oled.PAGES
+
+
+def test_preset_name_eingeben():
+    from pynth import i18n, nameentry
+    ps = ParamStore()
+    unit = {**unit_view(ps, "red", 1), "naming": {"text": "my sound 1", "cursor": None, "hint": nameentry.HINT_SAVE}}
+    sc = oled.scene(unit, 2, ps, ("filter.cutoff", 0.0), 0.1)     # bleibt stehen, auch wenn sonst gedreht wird
+    assert sc[0] == "name" and sc[4:] == ("my sound 1", None, "Hold: save")
+    f = oled.render(sc)
+    assert f.get(4, 44) and f.get(121, 44)                        # Strich unter dem ganzen Vorschlag
+    long = oled.render(("name", "", "", "", "x" * 14 + "a", 14, ""))
+    assert not long.get(4, 44) and long.get(4 + 9 * 12, 44)       # Schreibstelle bleibt im Bild
+    for t in (*nameentry.HINTS, "Drücken: Name", "Gespeichert", "+ Speichern"):
+        assert t in i18n.EN
+        assert max(oled.text_width(t), oled.text_width(i18n.EN[t])) <= oled.W, t
+    new = {**unit_view(ps, "red", 1), "preset": "+ Speichern", "preset_new": True}
+    assert oled.scene(new, 2, ps, (oled.PRESET, 0.0), 0.1)[4] == "+ Save"
+    assert oled.scene(unit_view(ps, "red", 1), 2, ps, (oled.SAVED, 0.0), 0.1)[-1] == "Saved"

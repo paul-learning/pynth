@@ -6,7 +6,7 @@ let liveBankShown = null;
 const liveTiles = {};   // pid -> [{v, bar, tile}]
 // Encoder-Ansicht: je Encoder-Einheit eine Reihe mit 8 Kacheln, so wie die Knöpfe liegen. Was auf
 // welcher Seite (Schalter grün/rot) liegt, sagt der Pi (enc); ohne Einheit zeigt sie die aktive Bank.
-let enc = null;    // {units: [{online, page, encoder, held, knobs: [{id, alt, press, on}], preset}]} oder null
+let enc = null;    // {units: [{online, page, encoder, held, knobs: [{id, alt, press, on}], preset, preset_new, naming}]} oder null
 const encView = () => document.body.classList.contains('enc');
 const encUnits = () => encView() && enc && enc.units ? enc.units.filter(u => u.online && u.knobs) : [];
 const encShape = () => JSON.stringify(encUnits().map(u => [u.page, u.encoder, u.held, u.knobs.map(k => k.id + k.alt)]));
@@ -23,8 +23,14 @@ function refreshPress() {
     el.textContent = '⏎ ' + tr(k.press); el.classList.toggle('on', !!k.on);
   });
   document.querySelectorAll('#liveknobs .preset .v').forEach(el => {
-    const u = units[+el.dataset.u]; if (u) el.textContent = u.preset || '–';
+    const u = units[+el.dataset.u]; if (!u) return;
+    if (u.naming) el.innerHTML = nameHtml(u.naming);
+    else el.textContent = u.preset_new ? tr(u.preset) : u.preset || '–';
   });
+}
+function nameHtml({text, cursor}) {   // Preset-Name wird am Encoder eingegeben: Schreibstelle unterstrichen
+  const mark = s => `<u>${esc(s).replace(/ /g, '&nbsp;')}</u>`;
+  return cursor === null ? mark(text) : esc(text.slice(0, cursor)) + mark(text.slice(cursor));
 }
 function buildEnc(grid, lb) {   // Reihen der Encoder-Einheiten
   const units = encUnits(), pages = [...new Set(units.map(u => u.page))];

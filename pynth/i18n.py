@@ -56,6 +56,16 @@ EN = {
     # --- Kopfzeile ---
     "Preset laden": "Load preset",
     "Preset-Name": "Preset name",
+    # Preset am Encoder speichern (encoders.py, nameentry.py; auf dem Display hoechstens 21 Zeichen)
+    "+ Speichern": "+ Save",
+    "Name eingeben": "Enter name",
+    "Drücken: Name": "Press: name",
+    "Lang: speichern": "Hold: save",
+    "Drücken: löschen": "Press: delete",
+    "Drücken: abbrechen": "Press: cancel",
+    "Überschreiben? Lang": "Exists! Hold: replace",
+    "Fehler beim Speichern": "Save failed",
+    "Gespeichert": "Saved",
     "Speichern": "Save",
     "Ausgewähltes Preset löschen": "Delete selected preset",
     "Löschen": "Delete",
